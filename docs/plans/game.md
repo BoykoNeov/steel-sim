@@ -376,6 +376,55 @@ is judged there. The converter route is untouched (the golden-run equality is no
   (the `hydrogen_flaking` order-of-magnitude class). Outside, or the source too vague on thickness or
   temperature → **no tooth**, and the table ships as a demonstration with the miss stated. **The build does
   not depend on the gate** (advisor): the four products and their win conditions ship either way.
+
+- **⇒ THE GATE WAS RUN (2026-08-19) AND IT RETURNS *NO TOOTH*.** Source in hand, measured and
+  peer-reviewed: **R J Mackenzie & J A Whiteman, "Why pay more? An archaeometallurgical investigation of
+  19th-century Swedish wrought iron and Sheffield blister steel", *Historical Metallurgy* 40(2) (2006)
+  138–149** (open access, hmsjournal.org) — ICP bulk analysis + quantitative metallography of 10 wrought-iron
+  and 10 blister-steel bars, *including two cementation conversions the author ran himself*. Its numbers were
+  written down before recomputing. **Why the gate fails is the interesting part, and it is a structural
+  reason, not a near-miss:**
+  1. The paper states a **threshold**: below ~1.0 % overall carbon a blister bar has a high-carbon outer and
+     a low-carbon centre (the period term is **'sap'**); above ~1.0 % "there may be no obvious sap and a
+     more even carbon distribution". This *couples two quantities the engine computes from one solve* (mean
+     carbon and the surface−core spread), so **temperature and time drop out** — a genuinely parameter-free
+     test, better than the pre-registered timing grid.
+  2. **On the literal reading it FAILS.** With a saturated pack, at mean 1.0 %C the engine still has a
+     surface−core spread of **0.49–1.49 %C** across the 900–1100 °C window; it does not produce an "even"
+     bar until mean ≈ **1.5–1.7 %C**. The saturation boundary — the very move that was supposed to remove
+     the free parameter — is what the data **rejects**: reading A can only be met by a pack held near
+     ~1.1 %C, i.e. **not** saturated.
+  3. On the other reading — 'sap' denotes a visibly *soft, low-carbon core*, so the threshold is about the
+     **centre** leaving the ferritic range — the engine is consistent (centre = 0.47–0.82 %C when the mean
+     reaches 1.0 %, i.e. the core has become a pearlitic steel) but **not tight**: a 1.7× span across the
+     window, and it rests on *my* reading of the word, not on a number the source states.
+  4. **The structural reason there is no tooth:** the pack's carbon potential and the diffusivity are **not
+     separable** from the bulk carbon of finished bars. The source's threshold *pins the boundary condition*;
+     the same data therefore cannot also grade `D`. **This is the same wall the B3 sulfur leg hit and named**
+     (there: the term under test co-varies with composition in all clean equilibrium data; here: with the
+     boundary condition in all bulk-carbon data) — a third independent sighting of it, which is worth more
+     than the tooth would have been.
+
+  **What the source *does* supply, and what it changes in the build:**
+  - **The clean-ore composition becomes MEASURED, not guessed.** Swedish Dannemora/Öregrund bar iron,
+    ICP (Table 3): **C 0.06–0.12 %, P 0.006–0.011 %, S 0.001–0.004 %, Mn ≤ 0.12 %**. The plan's guessed
+    "P ≈ 0.02 %" is replaced by the measured **P 0.010 %, S 0.003 %** — still on the safe ductile shelf of
+    the `ITT_K_P` sweep, now with a citation.
+  - **The blister product gets a measured landing range, not a tooth:** the paper's bars run **0.25, 0.46,
+    1.01, 1.45 %C** (the first two being the author's own controlled conversions). The playable cementation
+    window must land inside that spread — a *range check*, stated as such.
+  - **The sap gradient is real and photographed** (Figs 3, 11, 12) — so the surface−core spread the model
+    computes is a documented feature of the actual product, qualitatively confirmed even though the
+    threshold is not reproduced.
+  - **A narrative correction — the crucible story in this plan was WRONG.** Doncaster (1967, cited p.147)
+    attributes Huntsman's move to crucible melting to the carbon varying **along the bar's length**
+    ("from foot to foot in each bar"), *not* to the cross-section gradient this model computes. The
+    along-length variation is **not modelled** (it is inhomogeneity of the wrought bar itself, not
+    diffusion) → the crucible stage may claim it homogenizes the **cross-section** only, and must name the
+    real historical driver as out of scope.
+  - **The un-modelled slag ceiling gets measured numbers to cite:** slag by volume **5 % ±1 %** (Walloon
+    finery iron) vs **10 % ±4 %** (Lancashire hearth iron), falling to **1.2 %** / **2.5 %** in the
+    respective blister steels.
 - **Carbon conservation across the cement→crucible seam is REUSED, not earned (advisor correction).**
   `C_core + mass_uptake/length` equalling the profile's cell mean is arithmetic over the same array — a
   restatement, not an independent check. The genuine conservation leg (`mass_uptake == surface_flux_uptake`,
@@ -437,7 +486,14 @@ is judged there. The converter route is untouched (the golden-run equality is no
    **verified / flavor chip** styling, extended to a third state: **flagged**.
 4. **Slag inclusions are not modelled.** Real wrought iron's defining feature is entrained slag stringers;
    the repo has `sulfide_morphology` (MnS) but no silicate-stringer engine. Named ceiling, flavor prose,
-   **no claim**.
+   **no claim** — now citable: Mackenzie & Whiteman measure 5 ± 1 % slag by volume in Walloon finery iron
+   vs 10 ± 4 % in Lancashire hearth iron (1.2 % / 2.5 % after conversion), which is precisely the axis this
+   model is blind to.
+6. **The cementation tooth gate was RUN and returned no tooth** (above). The cementation stage ships as a
+   demonstration with a measured landing range, and the pack's carbon potential is named as what the
+   historical data actually pins — not as something the engine predicts.
+7. **The crucible homogenizes the CROSS-SECTION only.** The historical driver for crucible melting was the
+   carbon varying along the bar's *length* (Doncaster 1967), which this model does not compute.
 5. **Crucible slag flotation / cleanliness** is likewise flavor. What the crucible stage *computes* is the
    homogenization (conservation); the inclusion story is prose.
 
