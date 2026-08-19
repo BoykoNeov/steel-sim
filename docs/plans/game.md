@@ -344,7 +344,7 @@ is judged there. The converter route is untouched (the golden-run equality is no
 | **consolidate / forge** | `hot_work.hot_work` — Fe–FeS film, Mn:S stoichiometry | **verified** |
 | ⇒ **PRODUCT 1: wrought iron** | `hot_work` + `heat_state.cold_short_check` + the back end run **to show it will not harden** | **verified** (P-slope flagged, see below) |
 | **cement (carburize the bar)** | `carburize.solve_carburize` — the sealed diffusion engine, Callister C-in-γ Arrhenius | **verified** |
-| ⇒ **PRODUCT 2: blister steel** | mass-average carbon + the **surface−core spread** (the historical "blister steel is uneven") | **verified** |
+| ⇒ **PRODUCT 2: blister steel** | did the centre reach the engine's own effective-case level (`carburize.CASE_DEPTH_CARBON`, 0.40 %C — read, never invented) + the **surface−core spread** (the historical "blister steel is uneven") | **verified** |
 | **crucible melt (homogenize)** | the profile's **conserved** mass average, `C_core + mass_uptake/length`; slag flotation = **flavor** | **verified (conservation)** |
 | ⇒ **PRODUCT 3: crucible cast steel** | the back end (`sweep.evaluate`) — hardness, **not** the alloy-steel martensite spec (see the probe trap) | **verified** |
 | **wootz forge** (a crucible variant: V-bearing ore, hypereutectoid charge, cyclic forging) | `wootz.wootz_pattern_check` — the three cited Verhoeven–Pendray gates | **verified** |
@@ -352,18 +352,36 @@ is judged there. The converter route is untouched (the golden-run equality is no
 
 #### Probed before framing (2026-08-19, the standing discipline — numbers are the sealed engines' own)
 
-- **The cementation stage lands on the history without being aimed at it.** A 10 mm wrought bar
-  (half-thickness 5 mm) at 1000 °C, carbon potential 1.2 %: **3 d** → surface 1.20 / core 0.32 (mass-avg
-  0.63); **7 d** → 1.20 / 0.74 (0.91); **10 d** → 1.20 / 0.92 (1.02). The documented cementation practice is
-  ~a week at a bright red heat, and the product is *graded by how uneven it is*. The engine reproduces both
-  the **duration** and the **gradient** with no fitting — this is the slice's **tooth candidate** (a
-  cited-practice ↔ computed-time coherence check, the `hydrogen_flaking` order-of-magnitude class), and it
-  is **gated on a real source in hand** for bar thickness / days / temperature / resulting carbon. **Run the
-  sourcing gate BEFORE coding** (the standing rule; the gate is allowed to come back "no tooth").
-- **Carbon conservation is exact across the cementation→crucible seam.** `C_core + mass_uptake/length`
-  equals the profile's cell mean to machine precision, and the engine's own frozen identity already pins
-  `mass_uptake == surface_flux_uptake` (~1e-16). So "melting the bars homogenizes them" is a **conservation
-  statement**, not an invented average — the structural tooth of the crucible stage.
+- **The cementation timescale — a PRE-REGISTERED prediction, not a window overlap (advisor catch).** The
+  first framing ("the engine reproduces ~a week") was weak: four *chosen* inputs — including a chosen carbon
+  potential — landing in a historical window is overlap, the same confirmation-bias shape the A2-B √d slope
+  was caught on. Two corrections make it a real test. (1) **Remove the free parameter**: charcoal-pack
+  cementation ran at carbon **saturation**, so the surface boundary is the austenite/cementite solubility at
+  the pack temperature — :func:`steel.fe_c.austenite_C_with_cementite`, giving 1.32 / 1.48 / 1.64 / 1.80 /
+  1.96 %C at 900–1100 °C (which is *also* why blister-steel surfaces read 1.5–1.8 %C). Nothing is chosen.
+  (2) **One computed number against one documented range**: carbon potential barely moves the *timescale*
+  (that is `x²/D`), it sets the *level* — so the discriminating quantity is the time for the **bar centre**
+  to reach the engine's own effective-case level (`carburize.CASE_DEPTH_CARBON` = 0.40 %C). The engine's
+  prediction surface, **committed before any source was consulted**:
+
+  | bar thickness | 900 °C | 950 °C | 1000 °C | 1050 °C | 1100 °C |
+  |---|---|---|---|---|---|
+  | 5 mm | 2.8 d | 1.4 d | 0.7 d | 0.4 d | 0.2 d |
+  | 10 mm | 11.1 d | 5.5 d | 2.9 d | 1.6 d | 0.9 d |
+  | 15 mm | 25.0 d | 12.4 d | 6.6 d | 3.6 d | 2.1 d |
+  | 20 mm | 40.0 d | 22.1 d | 11.6 d | 6.5 d | 3.8 d |
+
+  **The gate:** find a source documenting cementation **bar thickness + pack temperature + days**, write
+  those numbers down, and read the corresponding cell. Inside the documented range → the coherence tooth
+  (the `hydrogen_flaking` order-of-magnitude class). Outside, or the source too vague on thickness or
+  temperature → **no tooth**, and the table ships as a demonstration with the miss stated. **The build does
+  not depend on the gate** (advisor): the four products and their win conditions ship either way.
+- **Carbon conservation across the cement→crucible seam is REUSED, not earned (advisor correction).**
+  `C_core + mass_uptake/length` equalling the profile's cell mean is arithmetic over the same array — a
+  restatement, not an independent check. The genuine conservation leg (`mass_uptake == surface_flux_uptake`,
+  ~1e-16) is already pinned **inside `carburize`'s own suite**, upstream of the game. So the crucible stage
+  earns **no structural tooth**; it *consumes* one. The game-side test's real job is a **regression guard**:
+  the homogenization reads the engine's conserved mean and never an ad-hoc average.
 - **The hardenability contrast is emergent, not scripted.** Same sealed back end, same water quench, 10 mm
   section: wrought iron **3 % martensite, 131 HV**; the 7-day crucible steel **60 %, 682 HV**. *Why
   cementation mattered* falls out of the engine.
@@ -373,11 +391,29 @@ is judged there. The converter route is untouched (the golden-run equality is no
   correct reason**. Crucible steel is judged on **hardness + uniformity**, wrought iron on
   **forgeability + toughness**, blister on **carbon reach + evenness**, wootz on **the pattern** — four
   different win conditions is the *finding*, not a design flourish.
-- **Both losing levers bite at historical values.** Sulfur: at bloomery manganese (~0.02 %) the Mn:S
-  stoichiometry ties S ≤ 0.010 but leaves free sulfur at **0.020** → red-short on the consolidation forge
-  (the **charcoal vs mineral-coal fuel** axis, historically exactly the complaint). Phosphorus: a bog-ore
-  bloom goes cold-short at **≥ 0.30 % P** on a 900 °C normalize, and at **≥ 0.10 %** once repeated forging
-  heats coarsen the grain (1200 °C) — both squarely in the wrought-iron range.
+- **The sulfur lever bites at historical values.** At bloomery manganese (~0.02 %) the Mn:S stoichiometry
+  ties S ≤ 0.010 but leaves free sulfur at **0.020** → red-short on the consolidation forge (the **charcoal
+  vs mineral-coal fuel** axis, historically exactly the complaint).
+- **The phosphorus lever must survive the flagged slope — the ore numbers are SET BY that sweep (blocking
+  advisor catch).** A cold-short win/lose verdict rides on `grain.ITT_K_P`, which ADR 0010 leaves a
+  *flagged bracket* (40–78 °C/0.1 wt% = 400–780 °C/wt%), not a pinned number. A verdict that flips depending
+  on where in the bracket the coefficient sits is the flag leaking into gameplay, and a UI label does not
+  fix it. So the bracket was **swept** (400 / 500 / 780) at the standard 900 °C/0.5 h normalize the
+  consequence seam already defaults to:
+
+  | ore phosphorus | verdict at 400 | at 500 (default) | at 780 | usable? |
+  |---|---|---|---|---|
+  | ≤ 0.12 % | ductile | ductile | ductile | **YES — safe ductile shelf** |
+  | 0.15 – 0.25 % | ductile | flips at 0.25 | brittle | **NO — verdict is the flag talking** |
+  | ≥ 0.30 % | brittle | brittle | brittle | **YES — safe brittle shelf** |
+
+  **Therefore:** the clean charcoal ore is set at **P ≈ 0.02 %** and the phosphoric bog ore at **P ≈ 0.40 %**
+  — both historically ordinary, and both on a safe shelf with ≥ 50 °C of DBTT margin at *either* end of the
+  bracket. **A required test sweeps `ITT_K_P` across 400–780 and asserts every product verdict is
+  invariant.** Two consequences fall out: the ambiguous 0.15–0.25 % band is **not offered as an ore**, and
+  the tempting "repeated forging heats coarsen the grain" lever is **dropped** — at a 1200 °C/2 h coarsening
+  even 0.05 % P flips across the bracket, so that path is flag-dependent by construction. The normalize
+  schedule stays fixed at the seam's default.
 - **Wootz's three gates are individually losable** at the crucible carbon: 1.5 %C + 60 ppm V + 8 cycles in
   the 857–907 °C window **patterns**; 5 ppm V → `wootz-pattern-failed`; 3 cycles → no pattern; 0.9 %C moves
   the whole window to 671–721 °C (so a schedule copied from another heat misses).
@@ -388,7 +424,9 @@ is judged there. The converter route is untouched (the golden-run equality is no
    the product's carbon — the solid-state, low-contact bloomery regime is the §4 transport wall. The origin
    is a stated backbone with the crossover **cited as the reason**, in the same posture as every existing
    ore backbone, and labelled as such. It must not be dressed as a computed result.
-2. **No Healy at bloomery temperature.** The temptation to "run the dephosphorization stage with a fayalitic
+2. **No dephosphorization *claim* for the bloomery** — which is not the same as "the bloomery cannot remove
+   phosphorus" (advisor: real fayalitic bloomery slag does take some P; don't park a factual overclaim next
+   to a correct methodological one). The temptation to "run the dephosphorization stage with a fayalitic
    slag and watch it fail" is the *same strawman* the B3 second-slag leg rejected (Healy's `22350/T` term
    extrapolated hundreds of kelvin below its fit is a temperature artefact, not a slag result). The bloomery
    has **no dephosphorization stage** — the existing `_skipped`-with-a-reason pattern, as for pre-ladle
@@ -413,6 +451,15 @@ the same glue*). Proposed: a public `carburize.carburize_bar_onto(heat, ...) -> 
 If that promotion is declined, the fallback is a demo-local re-base (the Slice-0 Option A posture) at the
 cost of the notebook/app reusing it later.
 
+#### The stage contract vs the profile — decided up front (advisor catch)
+
+`Stage.run` is `Callable[[Heat, GameState], Heat]`: it returns a `Heat` and nothing else. But cementation
+produces a **profile**, and the blister-steel judge needs the **surface−core spread**, which is *not*
+recoverable from the homogenized scalar the `Heat` carries. Decision: **carry the profile on `GameState`**
+(it is frozen — `replace` it, exactly as `heat` is replaced), leaving `Stage.run`'s signature and the eight
+converter stages **untouched**. Widening the stage contract is rejected: it would touch the converter
+route's machinery, which this slice has committed to leaving byte-identical.
+
 #### Acceptance bar (the Slice-3 analogue of Slice-1 losability / Slice-2's ramp)
 
 **Every product is winnable *and* losable on its own terms, and no product is judged by another's spec.**
@@ -424,10 +471,12 @@ of hardenable** — one chain, one sealed back end, an emergent contrast.
 
 #### Test surface (on top of the existing structural four)
 
-Firewall (unchanged — `game/` computes no physics), the **conservation identity** across cement→crucible,
-the **product-judge matrix** (each product's win condition fires on its own inputs and not on another's),
-the **losability suite** above, label-correctness extended to the new **flagged** state, and the
-converter route's **golden run byte-unchanged** (the new chain must not perturb it).
+Firewall (unchanged — `game/` computes no physics), the **conserved-mean regression guard** across
+cement→crucible (it reads the engine's mean, not an ad-hoc average), the **product-judge matrix** (each
+product's win condition fires on its own inputs and not on another's), the **losability suite** above, the
+**flagged-slope invariance sweep** (`ITT_K_P` across 400–780 → every product verdict unchanged),
+label-correctness extended to the new **flagged** state, and the converter route's **golden run
+byte-unchanged** (the new chain must not perturb it).
 
 #### Named deferrals of this slice
 
