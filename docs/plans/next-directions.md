@@ -25,7 +25,7 @@ casting — each a `Heat` recipe + the set of §6 flags it can fire + a per-fiel
 **verified-vs-flavor** label. **Both §15.4 physics gaps are now closed** (P/S slag
 partition; wootz V/Mo banding), so this is fully grounded — orchestration + UX, no
 physics left to invent. **Size: large.** **Status: build plan written (2026-06-21)
-→ `docs/plans/game.md`; Slices 0 AND 1 BUILT ✓ 2026-06-21.** Slice 0 stood the
+→ `docs/plans/game.md`; Slices 0–3 BUILT ✓ (0/1 2026-06-21, 2 2026-06-22, 3 2026-08-19).** Slice 0 stood the
 `game/` package up (the B2 capstone chain made playable behind the F2 blow-endpoint
 knob, the immutable-`Heat` turn surface, educational why-cards, the structural tests;
 the one engine touch was promoting `demo_capstone`'s casting re-base to the public
@@ -35,8 +35,19 @@ plan's "deox knob" by the user): **every stage a decision** (a `Recipe` choices 
 the finished part), with **losability** as the acceptance bar — seven losable knobs
 (decarb, dephos, deoxidizer-choice, degas, desulf-via-cleanliness-spec, carbon-pickup,
 quench), one test each; casting an honest no-loss pass-through (no pass/fail lever on
-4140). Slices 2+ (the method/era tech tree, economy) remain. The repo-split is
-deferred; the in-repo `game/` home was authorized.
+4140). **Slice 2 = the era tech tree** (BUILT 2026-06-22) made the §15.2 method map playable as the
+converter-era purity ramp, judged as 4140 — and named its own ceiling: the methods that make a *different
+product*. **Slice 3 = the crucible arc** (BUILT 2026-08-19) closed that ceiling as **one chain in carbon
+order with four exit points and four win conditions** — bloomery wrought iron (wins by forging soundly and
+staying tough, and does *not* harden), cementation blister steel (wins when carbon reaches the bar's centre),
+crucible cast steel (wins by hardening — 697 HV from the same back end that read 137 on the iron it started
+as), wootz (wins on the pattern alone). Its acceptance bar was **four judges, twelve losing levers, and no
+product judged by another's spec**; its ore compositions were **set by sweeping the flagged `ITT_K_P`
+bracket**, and its cementation tooth gate **ran and returned no tooth** (pack carbon potential and
+diffusivity are not separable from the bulk carbon of finished bars — the third sighting of the B3 wall).
+One engine touch, pure repack: `carburize.carburize_bar_onto`. **Slice 4+** (economy, scale, discrete
+events) remains, as does the deferred verified-vs-flavor chip styling. The repo-split is deferred; the
+in-repo `game/` home was authorized.
 
 ### A2. P → DBTT slope — **Outcome A BUILT ✓ 2026-06-22 · B-escalation BUILT ✓ 2026-07-10 (ADR 0010)**
 `steel-making.md` §14.5 flagged it: the P→strength axis carries teeth (Thiele–Hošek,
