@@ -29,3 +29,11 @@ takes you to the visualizations/demos/experiments/notebooks and keeps it up to d
 - Local HTML preview on this Windows box: headless Edge at
   `C:\Program Files (x86)\Microsoft\EdgeCore\<ver>\msedge.exe --headless=new --screenshot=...`
   (Edge isn't on PATH; not under the usual `Program Files\Microsoft\Edge` dir either).
+  **Easier: Python `playwright` is installed with chromium** — sync API screenshots work,
+  including `color_scheme="light"/"dark"` (used 2026-07-14 to verify both schemes).
+- **Visual upgrade 2026-07-14** (commit a4a39ee): sticky topic nav + live vanilla-JS filter box
+  (`data-search` per card; empty sections hide), per-section anchors/counts, header stat chips,
+  light scheme via `prefers-color-scheme` CSS vars, card hover polish, and blurbs render
+  markdown-lite (`` `code` ``/`**strong**`/`*em*` → real HTML via `_rich()`) — so catalog blurbs
+  MAY use those markers; raw asterisks no longer appear on the page. Still deterministic,
+  stdlib-only, drift-guarded.
