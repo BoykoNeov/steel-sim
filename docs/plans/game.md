@@ -320,7 +320,124 @@ chemistry*.
   each needs its own win-condition); the verified-vs-flavor **chip styling** + the tier-2 physics-shape
   explainer (still open from Slice 1).
 
-### Slice 3+ — economy, scale, discrete events (flavor, last)
+### Slice 3 — the different-product methods: **the crucible arc** (PLAN, 2026-08-19)
+
+**The gap this closes.** Slice 2 shipped **Cut A** — the converter-era purity ramp, every method judged as
+4140 — and named its own ceiling: the §15.2 methods that make a **different product on a different walk**
+(bloomery wrought iron, cementation blister steel, crucible cast steel, wootz) "each need their own
+win-condition and judge" (`presets.BLOOMERY_NOTE`). That is this slice. It is the **user's chosen direction
+over Slice 3+ economy/flavor** (2026-08-19) on the stated ground that it removes the one place the game
+currently *misrepresents* the physics — judging a bloomery by an alloy-steel spec — rather than adding on top.
+
+**The reframe that makes it one build, not four.** The four deferred methods are not four parallel presets:
+they are **one historical arc, in carbon order**, each step consuming the previous step's product —
+bloom → cemented bar → crucible melt → (with the right ore and forging) wootz. So the slice is **a second
+playable chain** beside the converter chain, with **four exit points**, each its own product and its own
+win condition. The player picks the product they are trying to make; the chain runs to that checkpoint and
+is judged there. The converter route is untouched (the golden-run equality is not in scope to change).
+
+#### The chain, stage by stage — and what is engine-computed vs asserted vs flavor
+
+| Stage | Engine | Verdict class |
+|---|---|---|
+| **smelt (bloomery)** — ore + fuel → a solid bloom | F1 `reduction` crossover **cited** as *why* carbon stays low; the bloom composition itself is **asserted** (like every ore backbone) | **flavor-labelled origin, verified rationale** |
+| **consolidate / forge** | `hot_work.hot_work` — Fe–FeS film, Mn:S stoichiometry | **verified** |
+| ⇒ **PRODUCT 1: wrought iron** | `hot_work` + `heat_state.cold_short_check` + the back end run **to show it will not harden** | **verified** (P-slope flagged, see below) |
+| **cement (carburize the bar)** | `carburize.solve_carburize` — the sealed diffusion engine, Callister C-in-γ Arrhenius | **verified** |
+| ⇒ **PRODUCT 2: blister steel** | mass-average carbon + the **surface−core spread** (the historical "blister steel is uneven") | **verified** |
+| **crucible melt (homogenize)** | the profile's **conserved** mass average, `C_core + mass_uptake/length`; slag flotation = **flavor** | **verified (conservation)** |
+| ⇒ **PRODUCT 3: crucible cast steel** | the back end (`sweep.evaluate`) — hardness, **not** the alloy-steel martensite spec (see the probe trap) | **verified** |
+| **wootz forge** (a crucible variant: V-bearing ore, hypereutectoid charge, cyclic forging) | `wootz.wootz_pattern_check` — the three cited Verhoeven–Pendray gates | **verified** |
+| ⇒ **PRODUCT 4: wootz** | the pattern develops, or names which gate failed | **verified** |
+
+#### Probed before framing (2026-08-19, the standing discipline — numbers are the sealed engines' own)
+
+- **The cementation stage lands on the history without being aimed at it.** A 10 mm wrought bar
+  (half-thickness 5 mm) at 1000 °C, carbon potential 1.2 %: **3 d** → surface 1.20 / core 0.32 (mass-avg
+  0.63); **7 d** → 1.20 / 0.74 (0.91); **10 d** → 1.20 / 0.92 (1.02). The documented cementation practice is
+  ~a week at a bright red heat, and the product is *graded by how uneven it is*. The engine reproduces both
+  the **duration** and the **gradient** with no fitting — this is the slice's **tooth candidate** (a
+  cited-practice ↔ computed-time coherence check, the `hydrogen_flaking` order-of-magnitude class), and it
+  is **gated on a real source in hand** for bar thickness / days / temperature / resulting carbon. **Run the
+  sourcing gate BEFORE coding** (the standing rule; the gate is allowed to come back "no tooth").
+- **Carbon conservation is exact across the cementation→crucible seam.** `C_core + mass_uptake/length`
+  equals the profile's cell mean to machine precision, and the engine's own frozen identity already pins
+  `mass_uptake == surface_flux_uptake` (~1e-16). So "melting the bars homogenizes them" is a **conservation
+  statement**, not an invented average — the structural tooth of the crucible stage.
+- **The hardenability contrast is emergent, not scripted.** Same sealed back end, same water quench, 10 mm
+  section: wrought iron **3 % martensite, 131 HV**; the 7-day crucible steel **60 %, 682 HV**. *Why
+  cementation mattered* falls out of the engine.
+- **The trap that sets the win conditions (probe-caught).** Martensite **fraction falls** with carbon
+  (0.63 %C → 75 %, 0.91 → 60 %, 1.02 → 45 %) because Ms drops and retained austenite rises — real physics.
+  So the modern route's `MIN_MARTENSITE_SPEC` (90 %) would **fail a perfectly good crucible steel for a
+  correct reason**. Crucible steel is judged on **hardness + uniformity**, wrought iron on
+  **forgeability + toughness**, blister on **carbon reach + evenness**, wootz on **the pattern** — four
+  different win conditions is the *finding*, not a design flourish.
+- **Both losing levers bite at historical values.** Sulfur: at bloomery manganese (~0.02 %) the Mn:S
+  stoichiometry ties S ≤ 0.010 but leaves free sulfur at **0.020** → red-short on the consolidation forge
+  (the **charcoal vs mineral-coal fuel** axis, historically exactly the complaint). Phosphorus: a bog-ore
+  bloom goes cold-short at **≥ 0.30 % P** on a 900 °C normalize, and at **≥ 0.10 %** once repeated forging
+  heats coarsen the grain (1200 °C) — both squarely in the wrought-iron range.
+- **Wootz's three gates are individually losable** at the crucible carbon: 1.5 %C + 60 ppm V + 8 cycles in
+  the 857–907 °C window **patterns**; 5 ppm V → `wootz-pattern-failed`; 3 cycles → no pattern; 0.9 %C moves
+  the whole window to 671–721 °C (so a schedule copied from another heat misses).
+
+#### The honesty ledger (what this slice must say out loud)
+
+1. **The bloom composition is asserted, not derived.** F1 gives the *thermodynamics* of the reduction, not
+   the product's carbon — the solid-state, low-contact bloomery regime is the §4 transport wall. The origin
+   is a stated backbone with the crossover **cited as the reason**, in the same posture as every existing
+   ore backbone, and labelled as such. It must not be dressed as a computed result.
+2. **No Healy at bloomery temperature.** The temptation to "run the dephosphorization stage with a fayalitic
+   slag and watch it fail" is the *same strawman* the B3 second-slag leg rejected (Healy's `22350/T` term
+   extrapolated hundreds of kelvin below its fit is a temperature artefact, not a slag result). The bloomery
+   has **no dephosphorization stage** — the existing `_skipped`-with-a-reason pattern, as for pre-ladle
+   desulfurization.
+3. **The P→DBTT slope is the flagged coefficient** (`grain.ITT_K_P`, the A2 thread, ADR 0010). A win/lose
+   condition riding on a flagged bracket needs its own label — the mechanism is verified, the *slope* is a
+   documented 40–78 °C/0.1 wt% bracket. This is the natural first customer for the deferred
+   **verified / flavor chip** styling, extended to a third state: **flagged**.
+4. **Slag inclusions are not modelled.** Real wrought iron's defining feature is entrained slag stringers;
+   the repo has `sulfide_morphology` (MnS) but no silicate-stringer engine. Named ceiling, flavor prose,
+   **no claim**.
+5. **Crucible slag flotation / cleanliness** is likewise flavor. What the crucible stage *computes* is the
+   homogenization (conservation); the inclusion story is prose.
+
+#### The one engine touch to authorize
+
+`carburize.py` has **no `Heat` seam** — it exchanges plain arrays. The cementation stage needs glue that
+re-bases a carbon profile onto the live `Heat`, exactly as Slice 0's `casting.cast_billet_onto` did for the
+lone `Steel`-taking front-end seam (the promotion trigger the plan already defines: *a second surface needing
+the same glue*). Proposed: a public `carburize.carburize_bar_onto(heat, ...) -> (Heat, CarburizedProfile)` —
+**orchestration only, no new physics, no constant moved**. Everything else in this slice is `game/`-side.
+If that promotion is declined, the fallback is a demo-local re-base (the Slice-0 Option A posture) at the
+cost of the notebook/app reusing it later.
+
+#### Acceptance bar (the Slice-3 analogue of Slice-1 losability / Slice-2's ramp)
+
+**Every product is winnable *and* losable on its own terms, and no product is judged by another's spec.**
+One test per lever: fuel sulfur → red-short bloom; bog-ore phosphorus → cold-short bloom; short cementation
+→ blister that is still wrought iron at the core; crucible carbon too low → soft blade; clean ore → no wootz
+pattern; forge above the window → no wootz pattern. Plus the **cross-product** test that makes the arc mean
+something: **the wrought-iron bar and the crucible bar take the identical quench and land on opposite sides
+of hardenable** — one chain, one sealed back end, an emergent contrast.
+
+#### Test surface (on top of the existing structural four)
+
+Firewall (unchanged — `game/` computes no physics), the **conservation identity** across cement→crucible,
+the **product-judge matrix** (each product's win condition fires on its own inputs and not on another's),
+the **losability suite** above, label-correctness extended to the new **flagged** state, and the
+converter route's **golden run byte-unchanged** (the new chain must not perturb it).
+
+#### Named deferrals of this slice
+
+Finery/puddling (an F2 decarburization walk on pig iron — a *fifth* product that fits the same frame, cut
+for scope); the silicate-stringer engine; blast-furnace → pig iron as a *played* stage (it is currently the
+converter route's origin); economy/scale and discrete events (the old Slice 3+, now **Slice 4+** below).
+
+---
+
+### Slice 4+ — economy, scale, discrete events (flavor, last)
 - **Economy-scale anchors** (§16.3) — bloomery ~kg/day → crucible ~tens-of-kg →
   BOF ~300 t / 40 min — **flavor anchored to real orders of magnitude**, not a
   validated rate.
@@ -396,8 +513,9 @@ citation (§5.3). Flavor (τ values, economy, discrete-event rates) is original 
 ## 11. Sequencing & immediate next step
 
 **Build order:** Slice 0 (playable capstone + educational toggle) → Slice 1
-(the gauntlet — every stage a decision) → Slice 2 (methods + the era ramp) → Slice 3+
-(economy / flavor / discrete events). **Stop and play after each.**
+(the gauntlet — every stage a decision) → Slice 2 (methods + the era ramp) → Slice 3
+(the different-product methods — the crucible arc) → Slice 4+ (economy / flavor / discrete events).
+**Stop and play after each.**
 
 **Immediate next step.** **Slices 0, 1 and 2 are BUILT ✓ (0/1 2026-06-21, 2 2026-06-22).** Slice 0 stood up
 the `game/` package (firewall guard, the session-state surface §3, the Type-B blow knob
@@ -407,7 +525,10 @@ tables + `postmortem.py` (the sealed consequence engines judging the finished pa
 the acceptance bar. Slice 2 made **the methods of history playable** (the era tech tree, Cut A — the
 converter-era purity ramp judged as 4140): `presets.py` (the `Method`/`Ore` tables), the era-aware stage
 seams, per-era tier-3 cards + the purity-ramp timeline, with **the ramp itself** as the acceptance bar
-(probed first, pinned by `test_game_methods.py`). The next build is **Slice 3** (economy / scale / discrete
-events, §6), the **different-product methods** (bloomery wrought iron, cementation, crucible, wootz — each a
-new win-condition), or the long-**deferred Slice-1 polish** (the verified-vs-flavor labels as styled UI chips
-+ the tier-2 physics-shape explainer). Stop and play first.
+(probed first, pinned by `test_game_methods.py`). **The next build is Slice 3 — the different-product
+methods (§6, the crucible arc: bloomery wrought iron → cementation blister → crucible cast steel → wootz,
+each with its own win-condition and judge)** — chosen by the user 2026-08-19 over the economy/flavor slice
+(now Slice 4+) because it removes the one place the game misjudges a method by another product's spec. The
+long-**deferred Slice-1 polish** (the verified-vs-flavor labels as styled UI chips + the tier-2
+physics-shape explainer) rides along with it (the new **flagged** label needs the chip surface). Stop and
+play first.
