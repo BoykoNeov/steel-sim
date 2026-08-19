@@ -85,18 +85,22 @@ def reference_recipe(product: pd.Product) -> ArcRecipe:
     a melt at a carbon that hardens; wootz needs a hypereutectoid melt **and** a forging schedule inside the
     window that carbon puts it in. ``test_game_arc.py`` pins that each of these actually wins.
     """
-    if product is pd.WROUGHT_IRON:
+    if product in (pd.WROUGHT_IRON, pd.BLISTER_STEEL, pd.CRUCIBLE_STEEL):
+        # The same default 10-day pack serves all three: it converts the bar through (no sap), lands the
+        # blister inside the measured range, and melts to ~0.98 %C — which hardens. Crucible steel adds
+        # **no** charcoal: Huntsman melted the blister bars as they were, and the crucible's job was to make
+        # them one material, not to carburize them. (Cementing FURTHER is a real way to lose: past ~1.06 %C
+        # the melt is too carbon-rich to harden well, because Ms falls and austenite is retained — which is
+        # why crucible tool steel sat near 1 %C and not at 1.4.)
         return ArcRecipe()
-    if product is pd.BLISTER_STEEL:
-        return ArcRecipe(cement_days=14.0)
-    if product is pd.CRUCIBLE_STEEL:
-        return ArcRecipe(cement_days=14.0, crucible_carbon=0.85)
     if product is pd.WOOTZ:
-        # 1.5 %C puts A_cm at ~957 °C, so the cited 50–100 °C-below window is ~857–907 °C; forge at its
-        # midpoint for the cited minimum number of cycles. The window is READ from the engine, not hardcoded.
+        # The wootz route is the one that DOES charge carbon in the crucible (iron + charcoal, historically
+        # without a cementation step at all). 1.5 %C puts A_cm at ~957 °C, so the cited 50–100 °C-below
+        # window is ~857–907 °C; forge at its midpoint for the cited minimum cycles. The window is READ
+        # from the engine, never hardcoded.
         from steel import wootz as wz
         lo, hi = wz.forging_window(1.50)
-        return ArcRecipe(cement_days=14.0, crucible_carbon=1.50,
+        return ArcRecipe(crucible_carbon=1.50,
                          forge_peak_C=0.5 * (lo + hi), forge_cycles=wz.MIN_FORGING_CYCLES + 2)
     raise KeyError(f"no reference recipe for {product.key!r}")
 
@@ -150,19 +154,39 @@ def _crucible(state: "ArcState") -> "ArcState":
     carbon, the melt is taken there by a stated mass balance, not by a dissolution model.
     """
     recipe = state.recipe
-    before = state.heat.composition.C
+    heat = state.heat
+    before = heat.composition.C
+
+    # Melting DESTROYS the gradient — that is what the crucible was for. So a bar that came out of the pack
+    # with a soft 'sap' centre is genuinely rescued here, and the flag must be **cleared with a stated
+    # reason** rather than riding silently on a heat the judge then calls sound. (Huntsman's whole point:
+    # blister bars were of unreliable, variable carbon, and melting made them one material.)
+    laundered = heat.has_defect(cb.SAP_CORE)
+    defects = tuple(d for d in heat.defects if d != cb.SAP_CORE)
+
     if recipe.crucible_carbon is None:
-        summary = (f"melt and pour — the cementation gradient evens out at the bar's conserved mean "
-                   f"{before:.2f} %C (cross-section only; variation along the bar is not modelled)")
-        comp = state.heat.composition
+        target = before
+        added = ""
     else:
         target = float(recipe.crucible_carbon)
-        direction = "charcoal added" if target > before else "diluted with wrought iron"
-        summary = (f"melt and pour — {direction} to bring the melt from {before:.2f} to {target:.2f} %C "
-                   f"(a stated mass balance, not a dissolution model), poured even")
-        comp = replace(state.heat.composition, C=target)
+        if target < before:
+            # Dilution would need wrought iron this run never made. Melting cannot un-carburize a bar, so
+            # the seam refuses rather than quietly inventing the material.
+            raise ValueError(
+                f"cannot melt a {before:.2f} %C bar down to {target:.2f} %C — the crucible can ADD carbon "
+                f"(charcoal) but diluting needs wrought iron this heat never made"
+            )
+        added = (f", charcoal added to bring it from {before:.2f} to {target:.2f} %C "
+                 f"(a stated mass balance, not a dissolution model)") if target > before else ""
+
+    summary = (f"melt and pour — the cementation gradient is destroyed and the bar becomes one material at "
+               f"its conserved mean {before:.2f} %C{added}"
+               + ("; the soft 'sap' centre goes with it — this is what the crucible was FOR" if laundered
+                  else "")
+               + " (cross-section only; variation along the bar is not modelled)")
     step = ProcessStep("crucible", summary, in_spec=None, flags_added=())
-    return replace(state, heat=state.heat.evolve(step, composition=comp))
+    return replace(state, heat=heat.evolve(step, composition=replace(heat.composition, C=target),
+                                           defects=defects))
 
 
 def _wootz_forge(state: "ArcState") -> "ArcState":

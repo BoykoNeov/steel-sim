@@ -42,7 +42,13 @@ cementation conversions the author ran himself. It supplies:
 
 * the **clean ore's composition, measured**: Swedish Dannemora/Öregrund bar iron at **C 0.06–0.12 %,
   P 0.006–0.011 %, S 0.001–0.004 %, Mn ≤ 0.12 %** (Table 3) — so :data:`SWEDISH_ORE` is cited, not guessed;
-* the **blister landing range, measured**: finished bars at **0.25, 0.46, 1.01, 1.45 %C**;
+* the **blister landing range, measured**: finished bars at **0.25, 0.46, 1.01, 1.45 %C** — and this
+  range is corroborated by a completely independent record. The 1830 *Edinburgh Encyclopædia* account of
+  Sheffield practice reports the bars gaining "from four to twelve oz per cwt, or on an average 1 part in
+  224" in the pack, which converts to a **mean carbon uptake of 0.22–0.67 wt%, averaging 0.45**; Mackenzie
+  & Whiteman's own two conversions went 0.06 → **0.25** and **0.46 %C**, i.e. uptakes of 0.19 and 0.40. A
+  period *mass-balance* and a modern *ICP analysis*, some 175 years apart, land on the same 0.2–0.5 % band —
+  which is what makes this a defensible range rather than one paper's table;
 * the **'sap'** phenomenon itself — a high-carbon envelope around a low-carbon centre, photographed
   (Figs 3, 11, 12) — which is exactly the gradient :func:`steel.carburize.carburize_bar_onto` computes.
 

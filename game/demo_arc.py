@@ -80,7 +80,7 @@ def _play(product: pd.Product, ore: pd.ArcOre, fuel: pd.Fuel = pd.CHARCOAL,
 
 
 def compute() -> ArcDemo:
-    """Play every product on its intended feedstock, plus the four instructive ways to lose."""
+    """Play every product on its intended feedstock, plus the five instructive ways to lose."""
     outcomes = tuple(
         _play(p, pd.WOOTZ_ORE if p is pd.WOOTZ else pd.SWEDISH_ORE) for p in pd.PRODUCTS
     )
@@ -99,9 +99,12 @@ def compute() -> ArcDemo:
          _play(pd.WROUGHT_IRON, pd.SWEDISH_ORE, pd.MINERAL_COAL)),
         ("smelted from phosphoric bog ore",
          _play(pd.WROUGHT_IRON, pd.BOG_ORE, pd.CHARCOAL)),
-        ("cementation cut short — three days, not fourteen",
+        ("cementation cut short — three days in the pack, not ten",
          _play(pd.BLISTER_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
                replace(arc.reference_recipe(pd.BLISTER_STEEL), cement_days=3.0))),
+        ("cemented too long — a melt too carbon-rich to harden",
+         _play(pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
+               replace(arc.reference_recipe(pd.CRUCIBLE_STEEL), cement_days=14.0))),
         ("the same wootz forging, on a clean ore with no vanadium",
          _play(pd.WOOTZ, pd.SWEDISH_ORE, pd.CHARCOAL,
                arc.reference_recipe(pd.WOOTZ))),
@@ -168,7 +171,7 @@ def print_summary(demo: ArcDemo | None = None) -> None:
     print("    Nobody added a hardening mechanism between those two lines. The only thing that changed is "
           "how much carbon is in the iron — which is what the whole cementation-and-crucible detour was FOR.")
 
-    print("\nFour ways to lose, one per feedstock or schedule decision:")
+    print("\nFive ways to lose, one per feedstock or schedule decision:")
     for why, o in demo.losses:
         first = o.failures[0].split(" — ")[0] if o.failures else o.headline
         print(f"    {why:52s} → {first}")
@@ -178,6 +181,9 @@ def print_summary(demo: ArcDemo | None = None) -> None:
           f"{pd.BLISTER_MEAN_C_MIN:.2f}–{pd.BLISTER_MEAN_C_MAX:.2f} %C range measured on real blister bars "
           f"(Mackenzie & Whiteman 2006). A bar that fails the first test has what the trade called 'sap' — "
           f"soft iron still sitting in the middle of the steel.")
+    print("\nAnd more carbon is not simply better: past about 1.06 %C the melt is TOO carbon-rich to harden "
+          "well — the transformation finishes below room temperature and austenite is left behind — which is "
+          "why crucible tool steel sat near 1 %C and not at 1.4.")
     print("\nWhat this does NOT model, said plainly: the slag stringers that define real wrought iron; the "
           "carbon variation ALONG a blister bar (which is what actually drove Huntsman to the crucible, not "
           "the cross-section gradient computed here); and the pack's carbon potential, which the historical "

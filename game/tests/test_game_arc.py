@@ -61,8 +61,10 @@ LOSING_CASES = [
      {"cement_T": 880.0}, "sap core"),
     ("bars too thick", pd.BLISTER_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
      {"bar_thickness": 0.030}, "sap core"),
-    ("melt too lean", pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
-     {"crucible_carbon": 0.25}, "too soft"),
+    ("melt too lean (under-cemented)", pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
+     {"cement_days": 2.0}, "too soft"),
+    ("melt too carbon-rich (over-cemented)", pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
+     {"cement_days": 14.0}, "too soft"),
     ("section too thick", pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
      {"part_diameter": 0.015}, "too soft"),
     ("quench too mild", pd.CRUCIBLE_STEEL, pd.SWEDISH_ORE, pd.CHARCOAL,
@@ -71,8 +73,10 @@ LOSING_CASES = [
     ("forged above the window", pd.WOOTZ, pd.WOOTZ_ORE, pd.CHARCOAL,
      {"forge_peak_C": 950.0}, "not cycled"),
     ("too few forging cycles", pd.WOOTZ, pd.WOOTZ_ORE, pd.CHARCOAL, {"forge_cycles": 3}, "not cycled"),
+    # Under-cement, then charge the crucible only to 0.60 %C: below the eutectoid there is no proeutectoid
+    # cementite network to band, so no forging schedule can save it.
     ("melt not hypereutectoid", pd.WOOTZ, pd.WOOTZ_ORE, pd.CHARCOAL,
-     {"crucible_carbon": 0.60}, "hypereutectoid"),
+     {"cement_days": 2.0, "crucible_carbon": 0.60}, "hypereutectoid"),
 ]
 
 
@@ -147,8 +151,9 @@ ITT_K_P_BRACKET = (400.0, 500.0, 780.0)
 
 
 @pytest.mark.parametrize("k", ITT_K_P_BRACKET)
-@pytest.mark.parametrize("ore,expected_cold_short", [(pd.SWEDISH_ORE, False), (pd.BOG_ORE, True)],
-                         ids=["swedish-clean", "bog-phosphoric"])
+@pytest.mark.parametrize("ore,expected_cold_short",
+                         [(pd.SWEDISH_ORE, False), (pd.BOG_ORE, True), (pd.WOOTZ_ORE, False)],
+                         ids=["swedish-clean", "bog-phosphoric", "indian-vanadium"])
 def test_phosphorus_verdict_is_invariant_across_the_flagged_slope(monkeypatch, k, ore,
                                                                   expected_cold_short):
     # grain.ITT_K_P is a FLAGGED bracket, not a pinned number. A win/lose verdict that moved with it would
@@ -159,6 +164,13 @@ def test_phosphorus_verdict_is_invariant_across_the_flagged_slope(monkeypatch, k
     assert verdict.won is not expected_cold_short, (
         f"{ore.name} at ITT_K_P={k}: cold-short verdict moved with the flagged slope"
     )
+
+
+def test_every_offered_ore_is_covered_by_the_sweep():
+    # The sweep above is what SET the ore compositions, so every ore the UI offers must be in it —
+    # otherwise an ore could ship on an unswept phosphorus level.
+    swept = {pd.SWEDISH_ORE, pd.BOG_ORE, pd.WOOTZ_ORE}
+    assert set(pd.ARC_ORES) == swept, "an offered ore is not covered by the flagged-slope sweep"
 
 
 def test_the_ambiguous_phosphorus_band_is_not_offered_as_an_ore():
@@ -272,7 +284,7 @@ def test_demo_plays_every_product_and_every_loss():
     demo = demo_arc.compute()
     assert len(demo.outcomes) == len(pd.PRODUCTS)
     assert all(o.won for o in demo.outcomes), "every product's intended run should win"
-    assert len(demo.losses) == 4 and all(not o.won for _, o in demo.losses), \
+    assert len(demo.losses) == 5 and all(not o.won for _, o in demo.losses), \
         "every demonstrated loss should actually lose"
     assert len(demo.profiles) == len(demo_arc.CEMENT_DAYS)
 
@@ -296,3 +308,38 @@ def test_demo_summary_prints_without_error(capsys):
         assert product.name in out
     assert "sap" in out                                   # the period term the blister judge turns on
     assert "does NOT model" in out                        # the ceilings are printed, not buried
+
+
+# --------------------------------------------------------------------------- #
+# 8. The melt: what it legitimately fixes, and what it must refuse
+# --------------------------------------------------------------------------- #
+def test_melting_clears_the_sap_core_and_says_why():
+    # Melting genuinely destroys the gradient — that IS what the crucible was for, so a sap-cored bar is
+    # rightly rescued. What must not happen is it being rescued SILENTLY while the defect flag rides along
+    # on a heat the judge then calls sound.
+    recipe = replace(arc.reference_recipe(pd.CRUCIBLE_STEEL), cement_days=3.0, crucible_carbon=0.85)
+    blister = arc.play_arc(product=pd.BLISTER_STEEL,
+                           recipe=replace(recipe, crucible_carbon=None))
+    assert blister.heat.has_defect(cb.SAP_CORE), "this cementation really does leave a sap core"
+
+    melted = arc.play_arc(product=pd.CRUCIBLE_STEEL, recipe=recipe)
+    assert not melted.heat.has_defect(cb.SAP_CORE), "the melt destroys the gradient, so the flag must clear"
+    assert "sap" in melted.heat.history[-1].summary, "…and the trail must say so, not drop it silently"
+    assert arc.judge(melted).won
+
+
+def test_the_melt_refuses_to_dilute_carbon_it_never_made():
+    # The crucible can ADD carbon (charcoal). Taking a bar DOWN would need wrought iron this run never
+    # produced — so the seam refuses rather than quietly inventing the material.
+    recipe = replace(arc.reference_recipe(pd.CRUCIBLE_STEEL), crucible_carbon=0.20)
+    with pytest.raises(ValueError, match="diluting needs wrought iron"):
+        arc.play_arc(product=pd.CRUCIBLE_STEEL, recipe=recipe)
+
+
+def test_over_cementing_is_a_real_way_to_lose_the_crucible_product():
+    # Past ~1.06 %C the melt is too carbon-rich to harden well (Ms falls, austenite is retained) — so
+    # "cement for longer" is not a free win, which is why crucible tool steel sat near 1 %C, not 1.4.
+    over = arc.play_arc(product=pd.CRUCIBLE_STEEL,
+                        recipe=replace(arc.reference_recipe(pd.CRUCIBLE_STEEL), cement_days=14.0))
+    assert over.heat.composition.C > arc.play_arc(product=pd.CRUCIBLE_STEEL).heat.composition.C
+    assert not arc.judge(over).won

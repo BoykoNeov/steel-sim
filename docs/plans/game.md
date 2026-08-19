@@ -445,7 +445,12 @@ is judged there. The converter route is untouched (the golden-run equality is no
     the `ITT_K_P` sweep, now with a citation.
   - **The blister product gets a measured landing range, not a tooth:** the paper's bars run **0.25, 0.46,
     1.01, 1.45 %C** (the first two being the author's own controlled conversions). The playable cementation
-    window must land inside that spread — a *range check*, stated as such.
+    window must land inside that spread — a *range check*, stated as such. **Two independent records agree
+    on it** (worth recording even though it is not a tooth): the 1830 *Edinburgh Encyclopædia* reports
+    Sheffield bars gaining "four to twelve oz per cwt, on an average 1 part in 224" — a **mean carbon uptake
+    of 0.22–0.67 wt%, averaging 0.45** — while Mackenzie & Whiteman's own conversions went 0.06 → 0.25 and
+    0.46 %C, uptakes of **0.19 and 0.40**. A period mass-balance and a modern ICP analysis ~175 years apart
+    landing in the same 0.2–0.5 % band is what makes the range defensible rather than one table's artefact.
   - **The sap gradient is real and photographed** (Figs 3, 11, 12) — so the surface−core spread the model
     computes is a documented feature of the actual product, qualitatively confirmed even though the
     threshold is not reproduced.
