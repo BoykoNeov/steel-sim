@@ -55,6 +55,22 @@ phosphorus" was corrected to "**this model makes no dephosphorization claim for 
 fayalitic slag does take some P; don't park a factual overclaim beside a correct methodological one). Running
 Healy at bloomery temperature was rejected as the same temperature-strawman [[slag-lp2-validation-built]] hit.
 
+**DURABLE #3 — a one-knob-at-a-time losability suite is BLIND to laundering paths (advisor catch, post-build).**
+Every losing lever passed, but the advisor asked what happens when *two* knobs move: a **sap-cored** bar
+(short cementation) could win the crucible product, **silently**, with the defect flag still riding on the
+`Heat` the judge then called sound — and the melt would "dilute" a bar to any target carbon, inventing
+wrought iron the run never made. The resolution is instructive: melting **genuinely does** destroy the
+gradient (that IS what the crucible was for — Huntsman's point was that blister bars were unreliable), so
+the rescue is *correct*; what was wrong was that it was **silent**. Now the melt **clears the flag with a
+stated reason in the trail** and **refuses to dilute**. Generalizes: *when a stage legitimately undoes an
+upstream defect, say so in the trail — a carried-but-ignored flag is the worst of both.* And: **add
+combined-knob cases to any losability suite.** The refusal then exposed that my crucible reference was
+over-cementing and diluting back — fixed by making the references historically honest (all three lower
+products share the default 10-day pack; **only wootz charges carbon in the crucible**, which is the route
+that historically did). That in turn surfaced a real lesson now pinned as a losing lever: **past ~1.06 %C
+the melt is TOO carbon-rich to harden well** (Ms falls, austenite retained) — why crucible tool steel sat
+near 1 %C, not 1.4.
+
 **Engine touch (authorized, pure repack):** `carburize.carburize_bar_onto` — the `Heat`-consuming twin of
 `solve_carburize`, mirroring `casting.cast_billet_onto` at the same documented promotion trigger. The carbon
 **profile rides on the frozen `ArcState`**, because a `Heat`'s single composition vector cannot express a
