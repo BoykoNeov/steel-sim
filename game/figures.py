@@ -131,6 +131,74 @@ def methods_figure(demo: "MethodsDemo"):
     return fig
 
 
+def arc_figure(demo):
+    """The crucible arc (Slice 3): the cementation gradient, and the four products' four win conditions.
+
+    Two panels, deliberately not the same kind of picture:
+
+    * **Left — the physics.** Carbon through the half-thickness of a Sheffield bar after 3 / 7 / 14 days in
+      the pack (:func:`steel.carburize.solve_carburize`). The effective-case level is drawn, and the region
+      below it shaded: a curve whose centre sits in that band is a bar with **'sap'** — soft iron still in
+      the middle of the steel.
+    * **Right — the point of the slice.** The four products on the same hardness axis, each bar coloured by
+      whether it *won on its own terms*. Wrought iron is a winner at 137 HV and wootz is a winner while
+      reading soft, because neither is judged on hardness at all — which is exactly what a single
+      alloy-steel spec could not express.
+
+    Takes a :class:`game.demo_arc.ArcDemo`; invents nothing (every number is a sealed engine read).
+    """
+    import matplotlib.pyplot as plt
+    from steel import carburize as cb
+    from . import products as pd
+
+    good, bad, ink = "#2e9e5b", "#d2483a", "#1f2a44"
+    fig, (ax_c, ax_p) = plt.subplots(1, 2, figsize=(12.4, 5.6))
+
+    # --- left: the cementation gradient, and the sap band -------------------------------------------- #
+    shades = ("#f0a63a", "#5ab0ff", "#1f2a44")
+    for (days, profile), color in zip(demo.profiles, shades):
+        centre = float(profile.C[-1])
+        sappy = centre < cb.CASE_DEPTH_CARBON
+        ax_c.plot(profile.x * 1e3, profile.C, color=color, lw=2.2,
+                  label=f"{days:.0f} days  ·  centre {centre:.2f} %C" + ("  ← sap" if sappy else ""))
+    ax_c.axhline(cb.CASE_DEPTH_CARBON, color=bad, ls="--", lw=1.3)
+    ax_c.axhspan(0.0, cb.CASE_DEPTH_CARBON, color=bad, alpha=0.07)
+    ax_c.text(0.02, cb.CASE_DEPTH_CARBON * 0.5, "  'sap' — still iron, not steel",
+              fontsize=9, color=bad, va="center")
+    ax_c.set_xlabel("depth from the bar's surface (mm)  —  the centre is at the right")
+    ax_c.set_ylabel("carbon (wt %)")
+    ax_c.set_title("Cementation: carbon soaking inward  ·  validated (Fick + cited D)", fontsize=11)
+    ax_c.legend(loc="upper right", fontsize=8.5, framealpha=0.35)
+
+    # --- right: four products, four win conditions --------------------------------------------------- #
+    outcomes = list(demo.outcomes)
+    names = [o.product.name.replace(" (Damascus)", "") for o in outcomes]
+    ax_p.bar(range(len(outcomes)), [o.HV for o in outcomes],
+             color=[good if o.won else bad for o in outcomes], edgecolor=ink, linewidth=0.6)
+    ax_p.axhline(pd.TOOL_HARDNESS_HV, color=ink, ls=":", lw=1.4)
+    ax_p.text(len(outcomes) - 0.45, pd.TOOL_HARDNESS_HV + 12,
+              f"edge-tool spec {pd.TOOL_HARDNESS_HV:.0f} HV" + "\n"
+              + "(the CRUCIBLE product's win condition only)",
+              fontsize=8.5, ha="right", color=ink)
+    for i, o in enumerate(outcomes):
+        ax_p.text(i, o.HV + 14, f"{o.HV:.0f} HV" + "\n" + f"{o.carbon:.2f} %C",
+                  ha="center", fontsize=8.5, color=ink)
+    import textwrap
+    ax_p.set_xticks(range(len(outcomes)))
+    ax_p.set_xticklabels(
+        [f"{n}\nwins by:\n{textwrap.fill(o.product.tag, 16)}" for n, o in zip(names, outcomes)],
+        fontsize=8.4,
+    )
+    ax_p.set_ylabel("hardness after the product's own quench (HV)")
+    ax_p.set_ylim(0, max(o.HV for o in outcomes) * 1.28)
+    ax_p.set_title("Four products, four win conditions  ·  green = won ON ITS OWN TERMS", fontsize=11)
+
+    fig.suptitle("The crucible arc — bloomery iron to wootz, judged by what each product is FOR",
+                 fontsize=13, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    return fig
+
+
 def save_figure(carbon_target: float = REF_CARBON) -> Path:
     """Render and bank the blow τ-curve artifact (needs the optional ``viz`` extra). Returns the docs path."""
     import matplotlib

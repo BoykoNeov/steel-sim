@@ -155,7 +155,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.integrate import solve_bvp
@@ -775,3 +775,93 @@ def carburized_traverse(
         HV_as_quenched=HV_aq,
         medium=path.name,
     )
+
+
+# --------------------------------------------------------------------------- #
+# 9. The ``Heat`` seam — re-base a carburized profile onto a live provenance trail
+# --------------------------------------------------------------------------- #
+#: Flag raised when a pack cementation leaves the bar's centre below the effective-case
+#: level — the bar is carburized on the outside but still soft iron in the middle (the
+#: period term for that low-carbon core is **"sap"**).
+SAP_CORE: str = "sap-core"
+
+
+def carburize_bar_onto(
+    parent,
+    *,
+    T_carburize: float = DEFAULT_T_CARBURIZE,
+    t_hours: float = 8.0,
+    half_thickness: float = 3.0e-3,
+    C_surface: float | None = None,
+    n_cells: int = 200,
+    n_steps: int = 900,
+    core_threshold: float = CASE_DEPTH_CARBON,
+):
+    """Pack-carburize a bar of ``parent``'s steel, **re-basing** the result onto its provenance trail.
+
+    The ``Heat``-consuming twin of :func:`solve_carburize` — the mass-mode analogue of
+    :func:`steel.casting.cast_billet_onto`, and promoted here for exactly the reason that seam was: a
+    second surface (the ``game/`` crucible arc) needs the same glue, and the promotion trigger says
+    *promote, don't duplicate*. :func:`solve_carburize` exchanges plain arrays and knows nothing of a
+    ``Heat``; this threads one *through* the diffusion solve, so a full-chain run never has to start a
+    fresh trail at the cementation seam.
+
+    **Pure repack — no new physics, no triad** (the structural class of :meth:`steel.heat_state.Heat.evolve`).
+    Every number returned is :func:`solve_carburize`'s own. The bar is treated as a **slab** carburized from
+    both faces, so ``half_thickness`` is half the bar's thickness and the no-flux end is the bar's centre.
+
+    The composition the returned ``Heat`` carries is the profile's **conserved mean carbon**
+    (``C_core + mass_uptake/length`` — the engine's own mass balance, not an ad-hoc average): the bar as it
+    would be *after melting*, which is what any downstream bulk read (hardenability, grade) can honestly
+    consume. The **gradient itself is not representable** on a ``Heat`` (whose composition is a single
+    vector), which is precisely why the profile is returned alongside rather than folded in — a caller that
+    judges the gradient must read the profile.
+
+    ``C_surface`` defaults to the **austenite/cementite solubility at the pack temperature**
+    (:func:`steel.fe_c.austenite_C_with_cementite`) — the saturated-charcoal-pack boundary. Callers modelling
+    a pack that does *not* saturate must pass their own potential; see ``docs/plans/game.md`` (Slice 3), where
+    the historical blister-steel data is what pins that potential.
+
+    Raises :class:`ValueError` if the parent's carbon already exceeds the surface potential (nothing to
+    diffuse *in* — the seam refuses to run a solve whose boundary would drive carbon the wrong way).
+
+    Returns ``(heat, profile)``: the re-based ``Heat`` with one ``"cementation"`` step appended (and the
+    :data:`SAP_CORE` flag raised when the centre is still below ``core_threshold``), and the
+    :class:`CarburizedProfile` the judge reads for the gradient.
+    """
+    from . import fe_c
+    from .heat_state import ProcessStep, add_defect
+
+    C_core = float(parent.composition.C)
+    Cs = fe_c.austenite_C_with_cementite(float(T_carburize)) if C_surface is None else float(C_surface)
+    if Cs <= C_core:
+        raise ValueError(
+            f"surface potential {Cs:.3f} %C is not above the bar's {C_core:.3f} %C — nothing to carburize"
+        )
+
+    profile = solve_carburize(
+        C_surface=Cs, C_core=C_core, T_carburize=T_carburize, t_hours=t_hours,
+        length=half_thickness, n_cells=n_cells, n_steps=n_steps,
+    )
+    mean_C = profile.C_core + profile.mass_uptake / profile.length      # the engine's conserved mass balance
+    centre_C = float(profile.C[-1])                                    # the no-flux end = the bar's centre
+    sappy = centre_C < core_threshold
+
+    summary = (
+        f"pack cementation {t_hours/24:.1f} d at {T_carburize:.0f} °C "
+        f"(surface {Cs:.2f} %C, half-thickness {half_thickness*1e3:.1f} mm) → "
+        f"mean {mean_C:.2f} %C, centre {centre_C:.2f} %C, surface−centre {profile.C[0]-centre_C:.2f} %C"
+        + (f" → SAP CORE (centre below the {core_threshold:.2f} % effective-case level)" if sappy else "")
+    )
+    step = ProcessStep(
+        "cementation", summary,
+        in_spec=not sappy,
+        flags_added=(SAP_CORE,) if (sappy and not parent.has_defect(SAP_CORE)) else (),
+    )
+    heat = parent.evolve(
+        step,
+        composition=replace(parent.composition, C=mean_C),
+        temperature_C=float(T_carburize),
+        defects=add_defect(parent.defects, SAP_CORE) if sappy else parent.defects,
+    )
+    return heat, profile

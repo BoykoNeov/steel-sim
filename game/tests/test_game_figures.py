@@ -42,3 +42,15 @@ def test_methods_figure_builds():
     fig = methods_figure(compute())
     assert len(fig.axes) == 2                            # residual phosphorus + residual sulfur
     plt.pyplot.close(fig)
+
+
+def test_arc_figure_builds():
+    # Slice 3's crucible-arc figure: the cementation gradient + the four products' four win conditions.
+    plt = pytest.importorskip("matplotlib")
+    plt.use("Agg")
+    from game.demo_arc import compute
+    from game.figures import arc_figure
+
+    fig = arc_figure(compute())
+    assert len(fig.axes) == 2                            # the carbon profiles + the product bars
+    plt.pyplot.close(fig)
