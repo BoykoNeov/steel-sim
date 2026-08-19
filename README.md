@@ -40,6 +40,7 @@ streamlit run steel/app_consequences.py # the defect-consequences app (needs .[v
 streamlit run game/app_game.py          # the playable spinoff — pick an era + ore, make one heat (needs .[viz,app])
 python -m game.demo_game                # the game's headless golden run (prints the contrast, banks a figure)
 python -m game.demo_game_methods        # the era tech tree — the purity ramp across the methods of history
+python -m game.demo_arc                 # the crucible arc — wrought iron → blister → crucible steel → wootz
 jupyter lab steel/steel.ipynb           # the back-end teaching notebook (needs .[viz,notebook])
 jupyter lab steel/making.ipynb          # the front-end (ore→billet→defects) teaching notebook
 ```
@@ -98,7 +99,8 @@ Three ways into the same validated core (install + launch commands are in
   CO porosity, hot-tearing, peritectic surface cracking) and see the flat upstream risk line disagree
   with the real consequence — then the *signed* foils, where the same impurity is an asset (the
   free-machining sulfide, the Wootz/Damascus carbide pattern), not only a defect.
-- **Game** (`game/app_game.py`, headless `python -m game.demo_game` / `python -m game.demo_game_methods`) —
+- **Game** (`game/app_game.py`, headless `python -m game.demo_game` / `python -m game.demo_game_methods` /
+  `python -m game.demo_arc`) —
   the playable spinoff (the `game/` build plan, [`docs/plans/game.md`](docs/plans/game.md)). **Slice 1 — *the
   gauntlet*:** the full-chain capstone made *playable*, where **every stage is a decision**. Take every
   recommendation and the part comes out sound (and reproduces the capstone golden run exactly); one wrong
@@ -108,9 +110,17 @@ Three ways into the same validated core (install + launch commands are in
   methods of history (acid Bessemer → Thomas → open hearth → BOF → modern EAF + ladle), each a constrained
   walk through the same engines, with the **purity-control ramp** the difficulty curve — a phosphoric ore is
   cold-short in acid Bessemer (acid slag, L_P≈1), phosphorus-fixed-but-dirty in Thomas, and sound only in the
-  modern ladle era; a clean ore is sound even in acid Bessemer. `game/` orchestrates the validated engines
+  modern ladle era; a clean ore is sound even in acid Bessemer. **Slice 3 — *the crucible arc*:** the methods
+  that make a **different product**, as one chain in carbon order — bloomery **wrought iron** → cementation
+  **blister steel** → **crucible cast steel** → **wootz** — with four exit points and, the point of the
+  slice, **four different win conditions**. Wrought iron wins by forging soundly and staying tough *and does
+  not harden* (137 HV; that is the material working as intended, and grading it against an alloy-steel spec
+  was the one place this game misrepresented the metallurgy); blister steel wins when carbon reaches the
+  bar's **centre** (short of that, the soft core the trade called *'sap'*); crucible steel wins by taking a
+  hardening heat (**697 HV** from the *same* sealed back end that read 137, with nothing added but carbon);
+  wootz wins on the **pattern** alone, while reading soft. `game/` orchestrates the validated engines
   and reimplements **no** physics — its discipline is structural (a firewall guard + golden-run determinism +
-  losability + the purity ramp).
+  losability + the purity ramp + the four-judge matrix).
 
 The table is ordered as a suggested path — top rows first. Every demo is its own
 `python -m steel.<name>`; the *Also interactive* column points to where the same idea lives in

@@ -754,11 +754,23 @@ streamlit run steel/app.py
 > acid Bessemer, phosphorus-fixed-but-dirty in Thomas, sound only in the modern ladle era; a clean ore is
 > sound even in acid Bessemer — the two era-gated tramps (P, S) are the benchmarked slag physics, the rest
 > (H, kill, speed, scale, N) labelled flavor (the acceptance bar is the ramp, pinned by tests). Same
-> three-layer split as the apps — pure logic (`state`/`knobs`/`teach`/`choices`/`presets`/`postmortem`), lazy
-> figures (`figures`), paper-thin UI (`app_game`); headless `python -m game.demo_game` /
-> `python -m game.demo_game_methods`, interactive `streamlit run game/app_game.py`. The one engine touch
-> (Slice 0) was promoting `demo_capstone`'s demo-local casting re-base to a public `casting.cast_billet_onto`
-> seam (its documented promotion trigger).
+> three-layer split as the apps — pure logic (`state`/`knobs`/`teach`/`choices`/`presets`/`postmortem`/
+> `products`/`arc`), lazy figures (`figures`), paper-thin UI (`app_game`); headless
+> `python -m game.demo_game` / `python -m game.demo_game_methods` / `python -m game.demo_arc`, interactive
+> `streamlit run game/app_game.py`.
+>
+> **Slice 3 — the crucible arc** adds the methods that make a *different product*: one chain in carbon order
+> (bloomery **wrought iron** → cementation **blister steel** → **crucible cast steel** → **wootz**) with four
+> exit points and **four different win conditions** — because judging a bloomery by an alloy-steel spec was
+> the one place the game misrepresented the metallurgy. Wrought iron wins by forging soundly and staying
+> tough *and does not harden*; blister wins when carbon reaches the bar's centre (short of it, the soft
+> `'sap'` core); crucible steel wins by hardening (697 HV from the same back end that read 137 on the iron it
+> started as); wootz wins on the pattern alone. The ore phosphorus levels were set by **sweeping the flagged
+> `ITT_K_P` bracket** so no verdict depends on where in it the coefficient falls.
+>
+> Two engine touches, both pure repack, both taken at their documented promotion trigger: `casting.cast_billet_onto`
+> (Slice 0, `demo_capstone`'s demo-local casting re-base) and `carburize.carburize_bar_onto` (Slice 3, the
+> `Heat`-consuming twin of `solve_carburize`).
 
 It is laid out in **three layers** so the deliverable is both testable and runnable:
 

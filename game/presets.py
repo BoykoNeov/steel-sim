@@ -39,15 +39,17 @@ What is **not** honestly era-gateable (so it is not claimed):
   — labelled "plausible, not validated" (the §15 doctrine: a method's *chemistry* is a walk through built
   engines; its *process feel* is the §4 transport tar-pit, game-layer by design).
 
-The named ceiling — the different-product methods are out of scope
------------------------------------------------------------------
+The scope of THIS module — and where the other half lives (Slice 3 closed it)
+----------------------------------------------------------------------------
 This is the **converter-era purity ramp judged as 4140** (every method makes the same grade; they differ in
 *which tramp they can clean*). The §15.2 methods that make a **different product on a different walk** —
 the **bloomery** (low-carbon, slag-laden wrought iron, hard-capped *below* the F1 C/CO crossover so it cannot
 make hardenable alloy steel at all), **cementation** (``carburize.py``), **crucible** (homogenization), and
-**wootz** (``wootz.py`` carbide banding) — each need their own win-condition and judge, and are a **named
-deferral** (a later slice). The bloomery is surfaced here only as the era-0 *floor* (:data:`BLOOMERY_NOTE`),
-not a playable 4140 walk.
+**wootz** (``wootz.py`` carbide banding) — each need their own win-condition and judge. That was this
+module's named deferral, and it is **now built**: :mod:`game.products` + :mod:`game.arc` play them as one
+chain in carbon order with **four** exit points and four different win conditions (Slice 3). The bloomery is
+still surfaced here as the era-0 *floor* (:data:`BLOOMERY_NOTE`), because it remains what it always was on
+*this* route — not a playable 4140 walk.
 
 Pure data + thin helpers — no streamlit, no matplotlib (the ``app.py`` three-layer firewall). Every physics
 number a method implies is read live from the sealed engine at play time; this module only names the recipe.
@@ -226,6 +228,7 @@ MODERN = EAF_LADLE
 BLOOMERY_NOTE: str = (
     "Before the converters: the **bloomery** (ancient–medieval) reduced ore in the solid state, below the "
     "F1 carbon/CO crossover, to a low-carbon, slag-laden wrought iron. It is the floor of the purity ramp — "
-    "but it cannot make hardenable alloy steel at all, so it is not a playable 4140 route here (a different "
-    "product on a different walk — a named deferral)."
+    "but it cannot make hardenable alloy steel at all, so it is not a playable 4140 route here. It IS "
+    "playable on its own terms: a different product on a different walk, judged by what wrought iron is FOR "
+    "— see the crucible arc (`python -m game.demo_arc`)."
 )

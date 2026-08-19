@@ -31,15 +31,23 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from game import arc as ga
 from game import choices as ch
 from game import knobs as kn
 from game import presets as pr
+from game import products as gp
 from game import state as gs
 from game import teach as tc
 from game.figures import blow_curve_figure
 
 _SESSION_KEY = "game_state"
+_ARC_KEY = "arc_state"
 _VIZ_HINT = "Install the figure: `pip install -e .[viz,app]`"
+
+#: The two playable routes (Slice 3). They are siblings, not one generalized chain: the converter route
+#: makes ONE product judged by one spec; the crucible arc makes four, each judged by its own.
+CONVERTER_ROUTE = "Converter route — make modern alloy steel (4140)"
+CRUCIBLE_ROUTE = "Crucible arc — wrought iron, blister, crucible steel, wootz"
 
 
 def _why_cards(st, knob: str, *, carbon_target: float | None = None) -> None:
@@ -207,26 +215,171 @@ def _play_screen(st, state: gs.GameState) -> None:
         st.rerun()
 
 
+# --------------------------------------------------------------------------- #
+# The crucible arc (Slice 3) — the other route, and its four win conditions
+# --------------------------------------------------------------------------- #
+def _forging_window(carbon: float) -> tuple:
+    """The wootz forging window at this carbon — read from the sealed engine, never hardcoded."""
+    from steel import wootz as wz
+    try:
+        return wz.forging_window(carbon)
+    except Exception:                                    # below the eutectoid there is no window at all
+        return (0.0, 0.0)
+
+
+def _arc_decision(st, state, stage) -> dict:
+    """Render the upcoming arc stage's knobs and return the recipe overrides."""
+    r = state.recipe
+    overrides: dict = {}
+    if stage.name == "consolidate":
+        overrides["forge_temp_C"] = st.slider(
+            "Working heat for the hammer (°C)", 700.0, 1300.0, float(r.forge_temp_C), 25.0,
+            help="Above the Fe–FeS eutectic, free sulfur melts at the grain boundaries and the bar tears.",
+        )
+    elif stage.name == "cement":
+        overrides["cement_days"] = st.slider(
+            "Days in the pack", 1.0, 21.0, float(r.cement_days), 1.0,
+            help="Carbon soaks in from the surface. Too few days and the middle is still iron.",
+        )
+        overrides["cement_T"] = st.slider(
+            "Pack temperature (°C)", 850.0, 1100.0, float(r.cement_T), 10.0,
+            help="Hotter diffuses faster — and dissolves more carbon at the surface.",
+        )
+        overrides["bar_thickness"] = st.slider(
+            "Bar thickness (mm)", 5.0, 30.0, float(r.bar_thickness * 1e3), 1.0,
+            help="Carbon enters from both faces; a thick bar has a long way to the middle.",
+        ) / 1e3
+    elif stage.name == "crucible":
+        current = r.crucible_carbon if r.crucible_carbon is not None else state.heat.composition.C
+        overrides["crucible_carbon"] = st.slider(
+            "Carbon to take the melt to (wt %)", 0.20, 2.00, float(current), 0.05,
+            help="Charcoal added to the crucible. Wootz needs hypereutectoid carbon; an edge tool wants ~0.8.",
+        )
+    elif stage.name == "wootz-forge":
+        carbon = state.heat.composition.C
+        lo, hi = _forging_window(carbon)
+        peak = r.forge_peak_C if r.forge_peak_C is not None else 0.5 * (lo + hi)
+        overrides["forge_peak_C"] = st.slider(
+            "Peak forging temperature (°C)", 600.0, 1100.0, float(peak), 5.0,
+            help="The window sits 50–100 °C below the carbide solvus — and it MOVES with the carbon.",
+        )
+        overrides["forge_cycles"] = int(st.slider(
+            "Forging cycles", 0.0, 15.0, float(r.forge_cycles), 1.0,
+            help="Repeated cycling develops and sharpens the bands.",
+        ))
+        st.caption(f"At {carbon:.2f} %C the window is **{lo:.0f}–{hi:.0f} °C** (read live from the engine).")
+    return overrides
+
+
+def _arc_verdict_block(st, r: dict) -> None:
+    """The finished product's verdict — judged by ITS win condition, not by another product's spec."""
+    m1, m2 = st.columns(2)
+    m1.metric("Product", r["name"])
+    m2.metric("Verdict", "WON" if r["won"] else "SPOILED")
+    (st.success if r["won"] else st.error)(r["headline"])
+    st.caption("To win, this product needed: " + r["win_condition"])
+    for note in r["notes"]:
+        st.markdown(f"· {note}")
+    for fail in r["failures"]:
+        st.markdown(f"✗ {fail}")
+    st.caption("Each product is judged by what it is FOR — wrought iron is not failed for being unable to "
+               "harden, and wootz is not judged on hardness at all (`game.md` §6, Slice 3).")
+
+
+def _arc_start_screen(st) -> None:
+    """Pick the product, the ore and the fuel, then smelt the bloom."""
+    st.subheader("Start a bloom")
+
+    product = st.selectbox(
+        "What are you trying to make?", gp.PRODUCTS, index=0, format_func=lambda p: p.name,
+        help="The chain runs as far as this product needs, and is judged by THIS product's win condition.",
+    )
+    st.caption(product.blurb)
+    st.info(f"**To win:** {product.win}")
+
+    ore = st.selectbox(
+        "Ore", gp.ARC_ORES, index=0,
+        format_func=lambda o: f"{o.name}  (P {o.P:.3f} %, V {o.v_ppm:.0f} ppm)",
+        help="Phosphorus decides whether the iron is brittle in the cold; the trace vanadium decides "
+             "whether a pattern is possible at all.",
+    )
+    st.caption(ore.note)
+    fuel = st.selectbox(
+        "Fuel", gp.FUELS, index=0, format_func=lambda f: f"{f.name}  (S {f.sulfur_pct:.3f} %)",
+        help="The fuel's sulfur goes into the bloom — and sulfur is what tears a bar apart under the hammer.",
+    )
+    st.caption(fuel.note)
+
+    educational = st.checkbox(
+        "Educational mode — what is computed, what is asserted, what is not modelled", value=False,
+        help="An information overlay only: it explains more, it does not change the physics or difficulty.",
+    )
+    if educational:
+        st.markdown(gp.bloom_note())
+        st.caption("Not modelled here: the slag stringers that define real wrought iron; the carbon "
+                   "variation ALONG a blister bar (the actual reason Huntsman went to the crucible); and "
+                   "the pack's carbon potential, which the historical data pins rather than the engine "
+                   "predicting it.")
+
+    if st.button("Smelt the bloom ▶", type="primary"):
+        st.session_state[_ARC_KEY] = ga.new_arc(ore=ore, fuel=fuel, product=product,
+                                                educational=educational)
+        st.rerun()
+
+
+def _arc_play_screen(st, state) -> None:
+    """The arc turn loop — run each stage, then judge by the chosen product's own win condition."""
+    st.subheader(f"Making {state.target.name} — {state.ore.name} · {state.fuel.name}")
+    st.caption(f"To win: {state.target.win}")
+    st.progress(state.stage / state.target.stages, text=f"stage {state.stage} of {state.target.stages}")
+
+    if not state.done:
+        nxt = state.next_stage
+        st.info(f"**Next — {nxt.name}.** {nxt.blurb}")
+        overrides = _arc_decision(st, state, nxt)
+        if st.button(f"Run {nxt.name} ▶", type="primary"):
+            chosen = dataclasses.replace(state, recipe=dataclasses.replace(state.recipe, **overrides))
+            st.session_state[_ARC_KEY] = ga.advance(chosen)
+            st.rerun()
+    else:
+        _arc_verdict_block(st, ga.final_readout(state))
+
+    _trail_block(st, state.heat)
+    if st.button("New bloom ↺"):
+        del st.session_state[_ARC_KEY]
+        st.rerun()
+
+
 def main() -> None:
-    """Render the Slice-1 gauntlet. Streamlit-only; not unit-tested (ADR 0002 — the UI is reach)."""
+    """Render whichever route the player picked. Streamlit-only; not unit-tested (ADR 0002 — the UI is reach)."""
     import streamlit as st
 
     st.set_page_config(page_title="Steel — make one heat", layout="centered")
     st.title("Make one heat — ore to part")
     st.caption(
-        "A playable run of the validated production chain (Steel `game/` plan, Slice 2). Pick a **method "
-        "(era)** and an **ore**, then make 4140: in the modern era every stage is a decision; in the "
-        "historical eras the method and ore *are* the decision, and the **purity-control ramp** is the "
-        "difficulty curve (acid Bessemer can't take the phosphorus out, Thomas can, the ladle takes the "
-        "sulfur). Every number is produced by a model behind its own validation triad; the game only chooses "
-        "and threads the `Heat`."
+        "A playable run of the validated production chain (Steel `game/` plan, Slice 3). Two routes: the "
+        "**converter route** makes modern alloy steel (4140) across the methods of history, with the "
+        "**purity-control ramp** as its difficulty curve; the **crucible arc** makes four *different "
+        "products* — wrought iron, blister steel, crucible cast steel and wootz — each judged by what that "
+        "product is FOR. Every number is produced by a model behind its own validation triad; the game only "
+        "chooses and threads the `Heat`."
     )
 
+    arc_state = st.session_state.get(_ARC_KEY)
     state = st.session_state.get(_SESSION_KEY)
-    if state is None:
-        _start_screen(st)
-    else:
+    if arc_state is not None:
+        _arc_play_screen(st, arc_state)
+        return
+    if state is not None:
         _play_screen(st, state)
+        return
+
+    route = st.radio("Which route?", (CONVERTER_ROUTE, CRUCIBLE_ROUTE), index=0,
+                     format_func=lambda r: r)
+    if route == CRUCIBLE_ROUTE:
+        _arc_start_screen(st)
+    else:
+        _start_screen(st)
 
 
 if __name__ == "__main__":

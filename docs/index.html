@@ -97,8 +97,8 @@ em { color: var(--em-ink); font-style: italic; }
     <h1><span class="hot">steel-sim</span> — visual gallery &amp; guided tour</h1>
     <p class="tag">Composition + cooling in, microstructure and properties out. Click any card to open its figure full-size, or copy its run command. Every surface of the simulator — visualizations, demos, experiments, and the notebook — in one place.</p>
   <ul class="stats">
-    <li><b>43</b> runnable demos</li>
-    <li><b>19</b> topics, ore → part</li>
+    <li><b>44</b> runnable demos</li>
+    <li><b>20</b> topics, ore → part</li>
     <li><b>2</b> teaching notebooks</li>
     <li><b>3</b> interactive apps + <b>1</b> playable game</li>
   </ul>
@@ -131,6 +131,7 @@ em { color: var(--em-ink); font-style: italic; }
     <a href="#full-chain-capstone-front-end">Full-chain capstone (front-end)</a>
     <a href="#game-playable-spinoff">Game (playable spinoff)</a>
     <a href="#game-the-era-tech-tree">Game — the era tech tree</a>
+    <a href="#game-the-crucible-arc">Game — the crucible arc</a>
   </nav>
   <p id="noresults" class="hide">No demo matches that filter — try a shorter term (titles, blurbs, module names, and topics are all searched).</p>
   <h2 class="section" id="core">Core<span class="count">2 demos</span></h2>
@@ -574,6 +575,18 @@ em { color: var(--em-ink); font-style: italic; }
         <p class="blurb">The §15.2 method→engine map made playable (the game/ spinoff, Slice 2): make the SAME grade (4140) through the methods of history — acid Bessemer (1856), Thomas/basic Bessemer (1879), basic open hearth, the BOF, modern EAF + ladle metallurgy — each a constrained walk through the same validated F1–F4 engines, with the era fixing the refining chemistry (which dephosphorization slag runs, whether the era has a reducing ladle). The PURITY-CONTROL RAMP is the difficulty curve: a phosphoric ore is cold-short in acid Bessemer (acid slag, L_P≈1 — why Bessemer rails cracked), phosphorus-fixed-but-still-dirty in Thomas (basic slag, L_P in the hundreds — no ladle desulf yet), and sound only in the modern ladle era (the reducing slag takes the sulfur). A clean, non-phosphoric ore is sound even in acid Bessemer — exactly why the early Bessemer trade fought over it. The two era-gated tramps are phosphorus and sulfur (the benchmarked slag-partition physics); hydrogen, the kill, speed, scale, and nitrogen are flavor, labelled. The open hearth and BOF share Thomas&#x27; chemistry in this model (their distinction is flavor) — said, and pinned by a test; the bloomery is the named era-0 floor, not a played 4140 route. No new physics — game/ orchestrates the sealed engines (firewall + the golden run preserved). Headless here; the interactive version (pick a method + ore) is <code>streamlit run game/app_game.py</code>.</p>
         <code class="cmd">python -m game.demo_game_methods</code>
         <div class="links"><a href="figures/steel-game-methods.png" target="_blank" rel="noopener">figure ↗</a><span class="sep">|</span><a href="https://github.com/BoykoNeov/steel-sim/blob/main/game/demo_game_methods.py" target="_blank" rel="noopener">source ↗</a><span class="sep">|</span><span class="chip">app: make one heat</span></div>
+      </div>
+    </article>
+  </div>
+  <h2 class="section" id="game-the-crucible-arc">Game — the crucible arc<span class="count">1 demo</span></h2>
+  <div class="grid">
+    <article class="card" data-search="four products off one chain — and four different ways to win the methods that make a different product, not a different route to the same one (the game/ spinoff, slice 3). one chain in carbon order — bloomery iron → cementation → the crucible → wootz — with four exit points, and the point of the slice is that each is judged by what it is for. wrought iron wins by forging soundly and staying tough, and it does not harden: 137 hv out of a water quench is the material working as intended, not a defect (grading it against an alloy-steel spec was the one place this game misrepresented the metallurgy). blister steel wins when carbon has reached the centre of the bar — stop short and the middle is still iron, which the trade called &#x27;sap&#x27;. crucible cast steel wins by taking a hardening heat: 697 hv from the same sealed back end that read 137, with nothing added but carbon — the whole reason for the cementation detour. wootz wins on the pattern alone, and reads soft while doing it. losing is the feedstock&#x27;s doing as often as the smith&#x27;s: mineral coal instead of charcoal makes the bloom red-short, a phosphoric bog ore makes it cold-short, and a clean ore can never make wootz however well you forge it — no vanadium, no pattern. the ore compositions were set by sweeping the flagged p→dbtt bracket so no verdict depends on where in that bracket the coefficient falls, and the clean ore&#x27;s analysis is measured (mackenzie &amp; whiteman 2006). no new physics — game/ orchestrates the sealed engines; the one engine touch is a heat-consuming carburizing seam (pure repack). headless here; the interactive version is `streamlit run game/app_game.py`. demo_arc game — the crucible arc">
+      <a class="shot" href="figures/steel-game-arc.png" target="_blank" rel="noopener"><img src="figures/steel-game-arc.png" alt="Four products off one chain — and four different ways to win" loading="lazy"></a>
+      <div class="body">
+        <h3>Four products off one chain — and four different ways to win</h3>
+        <p class="blurb">The methods that make a DIFFERENT PRODUCT, not a different route to the same one (the game/ spinoff, Slice 3). One chain in carbon order — bloomery iron → cementation → the crucible → wootz — with four exit points, and the point of the slice is that each is judged by WHAT IT IS FOR. WROUGHT IRON wins by forging soundly and staying tough, and it does not harden: 137 HV out of a water quench is the material working as intended, not a defect (grading it against an alloy-steel spec was the one place this game misrepresented the metallurgy). BLISTER STEEL wins when carbon has reached the CENTRE of the bar — stop short and the middle is still iron, which the trade called &#x27;sap&#x27;. CRUCIBLE CAST STEEL wins by taking a hardening heat: 697 HV from the same sealed back end that read 137, with nothing added but carbon — the whole reason for the cementation detour. WOOTZ wins on the PATTERN alone, and reads soft while doing it. Losing is the feedstock&#x27;s doing as often as the smith&#x27;s: mineral coal instead of charcoal makes the bloom red-short, a phosphoric bog ore makes it cold-short, and a clean ore can never make wootz however well you forge it — no vanadium, no pattern. The ore compositions were SET BY sweeping the flagged P→DBTT bracket so no verdict depends on where in that bracket the coefficient falls, and the clean ore&#x27;s analysis is measured (Mackenzie &amp; Whiteman 2006). No new physics — game/ orchestrates the sealed engines; the one engine touch is a Heat-consuming carburizing seam (pure repack). Headless here; the interactive version is <code>streamlit run game/app_game.py</code>.</p>
+        <code class="cmd">python -m game.demo_arc</code>
+        <div class="links"><a href="figures/steel-game-arc.png" target="_blank" rel="noopener">figure ↗</a><span class="sep">|</span><a href="https://github.com/BoykoNeov/steel-sim/blob/main/game/demo_arc.py" target="_blank" rel="noopener">source ↗</a><span class="sep">|</span><span class="chip">app: make one heat</span></div>
       </div>
     </article>
   </div>

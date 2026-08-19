@@ -39,7 +39,21 @@
 > chemistry in this model — *said and pinned by a test*; the **bloomery** is the named era-0
 > floor, not a played 4140 route (a different product, deferred). **No engine touch, no
 > ADR** (`presets.py` + the `state.py`/`choices.py`/`teach.py` wiring + `demo_game_methods.py`
-> + the purity-ramp figure + 35 new tests, 95 game). Slice 3 remains plan-only.
+> + the purity-ramp figure + 35 new tests, 95 game).
+>
+> **Status: Slice 3 BUILT ✓ (2026-08-19) — the crucible arc.** The different-product methods, as ONE chain in
+> carbon order with four exit points and **four win conditions**: bloomery **wrought iron** (wins by forging
+> soundly and staying tough — and does *not* harden), cementation **blister steel** (wins when carbon reaches
+> the bar's centre; short of that, the `'sap'` core), **crucible cast steel** (wins by hardening — 697 HV from
+> the same sealed back end that read 137 HV on the iron it started as), and **wootz** (wins on the pattern
+> alone, while reading soft). This removes the one place the game misrepresented the physics: grading a
+> bloomery against a modern alloy-steel spec. `products.py` + `arc.py` + `demo_arc.py` + the arc figure + the
+> app's second route + 48 tests (142 game). One engine touch, authorized and pure repack:
+> `carburize.carburize_bar_onto`. The ore phosphorus levels were **set by sweeping the flagged `ITT_K_P`
+> bracket** so no verdict depends on where in it the coefficient falls; the clean ore's analysis is measured
+> (Mackenzie & Whiteman 2006). The cementation **tooth gate ran and returned no tooth** — for the structural
+> reason that pack carbon potential and diffusivity are not separable from the bulk carbon of finished bars,
+> the third sighting of the wall the B3 legs named.
 > The rest of this document is the build plan that **promotes** the game
 > *doctrine* —
 > already written in depth in `steel-making.md` **§8** (the firewall), **§15**
@@ -320,7 +334,26 @@ chemistry*.
   each needs its own win-condition); the verified-vs-flavor **chip styling** + the tier-2 physics-shape
   explainer (still open from Slice 1).
 
-### Slice 3 — the different-product methods: **the crucible arc** (PLAN, 2026-08-19)
+### Slice 3 — the different-product methods: **the crucible arc** — **BUILT ✓ 2026-08-19**
+
+> **As built (2026-08-19).** All four products ship, with the whole-arc scope the user chose over the two
+> smaller cuts. `game/products.py` (ores, fuels, the four products and their four judges) + `game/arc.py`
+> (the chain, with the carbon profile carried on the frozen state) + `game/demo_arc.py` + the arc figure +
+> the app's second route + **48 new tests (142 game, 1209 repo)**. The one engine touch was the authorized
+> one: `carburize.carburize_bar_onto`, the `Heat`-consuming twin of `solve_carburize`, mirroring
+> `casting.cast_billet_onto` — pure repack, no new physics, and it raises a `sap-core` flag off the
+> engine's own effective-case level. Every claim below survived the build except where this note says
+> otherwise; the tooth gate **ran and returned no tooth** (recorded in full above), and the ore
+> compositions are the ones the `ITT_K_P` sweep permitted rather than the ones first proposed.
+>
+> **Two things the build itself decided.** (1) The crucible product's section defaults to **5 mm** — the
+> edge tool crucible steel was actually made into — because this steel is plain carbon with almost no
+> manganese and its hardenability is shallow: a 10 mm bar of the same melt does not clear the tool spec.
+> That became a losable knob rather than a tuning fudge. (2) The wootz product is judged on the pattern
+> **only**, which the named back-end ceiling makes necessary as well as correct: a fully-austenitized
+> hypereutectoid melt reads *soft* on a quench (retained austenite), so any hardness-based judge would fail
+> a perfectly good wootz bar.
+
 
 **The gap this closes.** Slice 2 shipped **Cut A** — the converter-era purity ramp, every method judged as
 4140 — and named its own ceiling: the §15.2 methods that make a **different product on a different walk**

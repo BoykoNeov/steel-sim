@@ -97,3 +97,51 @@ def test_start_screen_starts_a_heat_on_the_button():
 def test_start_screen_renders_the_educational_era_panels():
     # Educational on → the Slice-2 method why-cards + the purity-ramp timeline render (the tier-3 overlay).
     app._start_screen(FakeSt(checkbox=True))
+
+
+# --------------------------------------------------------------------------- #
+# Slice 3 — the crucible-arc screens
+# --------------------------------------------------------------------------- #
+def test_arc_decision_walks_every_stage_of_the_longest_product():
+    # Wootz runs all four arc stages, so this walks every arc render branch (including the carbon-dependent
+    # forging-window caption). Each returns overrides that are real ArcRecipe fields.
+    from game import arc as ga
+    from game import products as gp
+
+    state = ga.new_arc(ore=gp.WOOTZ_ORE, product=gp.WOOTZ, educational=True)
+    for stage in ga.ARC_STAGES:
+        overrides = app._arc_decision(FakeSt(), state, stage)
+        assert isinstance(overrides, dict)
+        assert set(overrides) <= {f.name for f in dataclasses.fields(ga.ArcRecipe)}
+        state = ga.advance(dataclasses.replace(
+            state, recipe=dataclasses.replace(state.recipe, **overrides)))
+    assert state.done
+
+
+def test_arc_verdict_block_renders_won_and_spoiled():
+    from game import arc as ga
+    from game import products as gp
+
+    won = ga.final_readout(ga.play_arc(product=gp.WROUGHT_IRON))
+    assert won["won"]
+    app._arc_verdict_block(FakeSt(), won)                # the notes branch
+
+    spoiled = ga.final_readout(ga.play_arc(ore=gp.BOG_ORE, product=gp.WROUGHT_IRON))
+    assert not spoiled["won"] and spoiled["failures"]
+    app._arc_verdict_block(FakeSt(), spoiled)            # the failures branch
+
+
+def test_arc_play_screen_renders_mid_run_and_finished():
+    from game import arc as ga
+    from game import products as gp
+
+    app._arc_play_screen(FakeSt(), ga.new_arc(product=gp.CRUCIBLE_STEEL))
+    app._arc_play_screen(FakeSt(), ga.play_arc(product=gp.CRUCIBLE_STEEL))
+
+
+def test_arc_start_screen_smelts_a_bloom_on_the_button():
+    app._arc_start_screen(FakeSt(checkbox=True))         # educational panels render, button not pressed
+    pressed = FakeSt(button=True)
+    app._arc_start_screen(pressed)
+    assert app._ARC_KEY in pressed.session_state
+    assert not pressed.session_state[app._ARC_KEY].done

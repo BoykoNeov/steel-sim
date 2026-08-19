@@ -81,11 +81,14 @@ the modern era.
 | `knobs.py` | logic | the blow τ-curve — validated C–O reads + the labelled flavor trajectory |
 | `choices.py` | logic | the per-stage decision tables (named options; the recommended one reproduces the reference); the era knob-gating |
 | `presets.py` | logic | the method/era tech tree + the ore table (Slice 2) — each era a constrained walk through the engines |
+| `products.py` | logic | the crucible arc's ores/fuels + the **four products and their four judges** (Slice 3) |
+| `arc.py` | logic | the crucible-arc chain — bloom → consolidate → cement → crucible → wootz forge, the profile carried on the state |
 | `postmortem.py` | logic | the gauntlet judge — the sealed consequence engines run on the finished part (no spine mutation) |
 | `teach.py` | logic | educational why-cards — one per knob (Slice 1) + one per era + the purity-ramp timeline (Slice 2); prose here, numbers read live |
-| `figures.py` | figure | the blow-curve figure + the purity-ramp figure (matplotlib imported lazily) |
+| `figures.py` | figure | the blow-curve figure + the purity-ramp figure + the crucible-arc figure (matplotlib imported lazily) |
 | `demo_game.py` | demo | the headless gauntlet golden run (`python -m game.demo_game`) + figure bank |
 | `demo_game_methods.py` | demo | the headless era tech tree (`python -m game.demo_game_methods`) + figure bank |
+| `demo_arc.py` | demo | the headless crucible arc (`python -m game.demo_arc`) + figure bank |
 | `app_game.py` | ui | the **only** `import streamlit`; paper-thin `main()` |
 
 ## Run it
@@ -94,16 +97,27 @@ the modern era.
 pip install -e ".[viz,app]"             # matplotlib (viz) + streamlit (app)
 python -m game.demo_game                # headless: play the gauntlet safe (sound) then rough (spoiled), bank the figure
 python -m game.demo_game_methods        # headless: the era tech tree — the purity ramp across the methods of history
+python -m game.demo_arc                 # headless: the crucible arc — four products, four win conditions
 streamlit run game/app_game.py          # interactive: pick a method + ore, decide the stages, read the post-mortem
 ```
 
-## Scope ceiling (Slices 0–2)
+## The two routes
 
-The methods are the **converter-era purity ramp judged as 4140** — every era makes the same grade and they
-differ in *which tramp they can clean*. The §15.2 methods that make a **different product on a different
-walk** (the bloomery's wrought iron, cementation, crucible, wootz) each need their own win-condition and are
-a **named deferral**. **No reflex timing** (value-selection only — real-time timing is deferred to a
-non-Streamlit surface); the economy is a placeholder. Casting carries no losable lever on this grade (an
-honest pass-through, not a faked knob). The verified-vs-flavor labels as styled UI **chips** + the
-physics-shape explainer (tier 2) remain deferred. Slice 3+ (economy, scale, discrete events) is specified in
+The **converter route** (Slices 0–2) is the purity ramp judged as 4140: every era makes the same grade and
+they differ in *which tramp they can clean*. The **crucible arc** (Slice 3) is the other half — the §15.2
+methods that make a **different product on a different walk**, as one chain in carbon order (bloomery
+wrought iron → cementation blister → crucible cast steel → wootz) with four exit points and **four
+different win conditions**. That split is the point: judging a bloomery by an alloy-steel spec was the one
+place this game misrepresented the metallurgy, and the four judges are what removed it.
+
+## Scope ceiling (Slices 0–3)
+
+**No reflex timing** (value-selection only — real-time timing is deferred to a non-Streamlit surface); the
+economy is a placeholder. Casting carries no losable lever on 4140 (an honest pass-through, not a faked
+knob). The verified-vs-flavor labels as styled UI **chips** + the physics-shape explainer (tier 2) remain
+deferred. On the arc: the **slag stringers** that define real wrought iron are not modelled at all; the
+crucible homogenizes the **cross-section only** (the along-the-bar variation that actually drove Huntsman to
+the crucible is out of scope); the bloom composition is **asserted**, with F1 cited for *why* rather than
+computing it; and the pack's carbon potential is what the historical data **pins**, not something the engine
+predicts. Slice 4+ (economy, scale, discrete events) is specified in
 [`docs/plans/game.md`](../docs/plans/game.md) §6.

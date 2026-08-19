@@ -553,6 +553,28 @@ CATALOG: tuple[Entry, ...] = (
         "(pick a method + ore) is `streamlit run game/app_game.py`.",
         app="make one heat", package="game",
     ),
+    Entry(
+        "Game — the crucible arc", "demo_arc", "steel-game-arc.png",
+        "Four products off one chain — and four different ways to win",
+        "The methods that make a DIFFERENT PRODUCT, not a different route to the same one (the game/ "
+        "spinoff, Slice 3). One chain in carbon order — bloomery iron → cementation → the crucible → wootz "
+        "— with four exit points, and the point of the slice is that each is judged by WHAT IT IS FOR. "
+        "WROUGHT IRON wins by forging soundly and staying tough, and it does not harden: 137 HV out of a "
+        "water quench is the material working as intended, not a defect (grading it against an alloy-steel "
+        "spec was the one place this game misrepresented the metallurgy). BLISTER STEEL wins when carbon "
+        "has reached the CENTRE of the bar — stop short and the middle is still iron, which the trade "
+        "called 'sap'. CRUCIBLE CAST STEEL wins by taking a hardening heat: 697 HV from the same sealed "
+        "back end that read 137, with nothing added but carbon — the whole reason for the cementation "
+        "detour. WOOTZ wins on the PATTERN alone, and reads soft while doing it. Losing is the feedstock's "
+        "doing as often as the smith's: mineral coal instead of charcoal makes the bloom red-short, a "
+        "phosphoric bog ore makes it cold-short, and a clean ore can never make wootz however well you "
+        "forge it — no vanadium, no pattern. The ore compositions were SET BY sweeping the flagged P→DBTT "
+        "bracket so no verdict depends on where in that bracket the coefficient falls, and the clean ore's "
+        "analysis is measured (Mackenzie & Whiteman 2006). No new physics — game/ orchestrates the sealed "
+        "engines; the one engine touch is a Heat-consuming carburizing seam (pure repack). "
+        "Headless here; the interactive version is `streamlit run game/app_game.py`.",
+        app="make one heat", package="game",
+    ),
 )
 
 
