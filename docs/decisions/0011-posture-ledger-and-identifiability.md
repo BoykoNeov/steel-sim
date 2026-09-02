@@ -79,7 +79,7 @@ No parameter is fitted, no posture is upgraded: the identifiability diagnostics 
 
 ## Consequences
 
-- `+` The cited-vs-calibrated split is **checkable**: 39 constants across six tiers, 7 with documented
+- `+` The cited-vs-calibrated split is **checkable**: 39 constants across six tiers, 5 with documented
   brackets, all resolved live; a drift in any of them fails the fast lane.
 - `+` The Slice-3 lesson has a home: the sweep is a helper with a test that reproduces the crucible arc's
   ore placement (0.010 % / 0.400 % P invariant; the 0.15–0.25 % band flips inside the bracket).
