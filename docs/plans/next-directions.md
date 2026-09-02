@@ -219,3 +219,18 @@ reason the L_P T-slope is — the term under test co-varies with composition in 
 data. Both B3 residual gaps hit the same structural wall.** **B3 is now fully closed** — C_S validated,
 L_P benchmarked (×2 systems), L_S probed; the two residual gaps are resolved as *one shared structural
 finding*, not open work.
+
+---
+
+## D. The forward menu after the menu — `scientific-hurdles.md` (2026-09-02)
+
+Every direction above is built, and the last four validation legs each closed on a **wall** rather than a
+tooth. The forward menu is therefore no longer a list of features but a list of *hurdles*, and it lives in
+its own plan: **[`docs/plans/scientific-hurdles.md`](scientific-hurdles.md)** — twenty hurdles inventoried
+by shape (identifiability / model-structure misfit / domain / data starvation / missing physics), what was
+**computed** about each, and a resolution path with size and gate. The method layer that pass built —
+`steel/posture.py` (the ledger of non-validated constants, `docs/posture.md`) and
+`steel/identifiability.py` (the co-variation wall computed on the repo's own holdouts) — is recorded in
+**ADR 0011**, and the discipline itself is stated once in **[`docs/METHOD.md`](../METHOD.md)**. Two of the
+prose walls moved when computed (Healy's T-term is misfit-limited, not confounded; the bainite refit is
+under-identified among Ni/Cr/Mo, not on carbon); the recommended order is in that plan's §3.5.

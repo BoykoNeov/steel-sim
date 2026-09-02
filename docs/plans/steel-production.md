@@ -1512,7 +1512,7 @@ sort) + `properties.rockwell_c_to_vickers` (the symmetric E140 inverse, for an H
 (optional pycalphad stack); not-slow → 360.** **No new physics, no engine touch,
 `pathint`/`kinetics`/every frozen benchmark byte-identical** — pure
 inversion of the validated forward chain. Banked: `docs/figures/steel-design.png`. Source: none
-(re-composition only). Detailed pre-build plan: `docs/plans/steady-puzzling-axolotl.md`.
+(re-composition only). Detailed pre-build plan: `docs/plans/phase-7-inverse-design.md`.
 
 **The shape (advisor-shaped): outer discrete enumeration × inner continuous temper root-find.**
 *Outer* = grade ∈ `sweep.STEELS` × medium ∈ `DEFAULT_MEDIA` at a **given** section `diameter` (the
@@ -2030,6 +2030,8 @@ deepening, `[available]`) — the residual-stress / distortion axis is **built**
 ---
 
 ## 19 — The unified-KV competing-reaction rebuild: the bainite bay, opened in CCT (BUILT ✓ 2026-06-12)
+
+> Pre-build working plan: `docs/plans/unified-kv-rebuild.md` (this section is the as-built record).
 
 The **last** named §11 deepening (the "6b deepening", the only menu item still `[available]`), and the
 biggest physics lift left because it sits adjacent to the **frozen kinetics core**. The single-curve

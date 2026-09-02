@@ -97,7 +97,7 @@ em { color: var(--em-ink); font-style: italic; }
     <h1><span class="hot">steel-sim</span> — visual gallery &amp; guided tour</h1>
     <p class="tag">Composition + cooling in, microstructure and properties out. Click any card to open its figure full-size, or copy its run command. Every surface of the simulator — visualizations, demos, experiments, and the notebook — in one place.</p>
   <ul class="stats">
-    <li><b>44</b> runnable demos</li>
+    <li><b>45</b> runnable demos</li>
     <li><b>20</b> topics, ore → part</li>
     <li><b>2</b> teaching notebooks</li>
     <li><b>3</b> interactive apps + <b>1</b> playable game</li>
@@ -248,7 +248,7 @@ em { color: var(--em-ink); font-style: italic; }
       </div>
     </article>
   </div>
-  <h2 class="section" id="validation">Validation<span class="count">5 demos</span></h2>
+  <h2 class="section" id="validation">Validation<span class="count">6 demos</span></h2>
   <div class="grid">
     <article class="card" data-search="cross-composition bainite wall, measured does any cited composition factor predict bainite kinetics *across* steels? eight atlas steels say no — the per-steel-only wall, measured and quantified (not just asserted), and the alloy-vs-carbon diagnosis behind it. demo_cct_validation validation">
       <a class="shot" href="figures/steel-cct-validation.png" target="_blank" rel="noopener"><img src="figures/steel-cct-validation.png" alt="Cross-composition bainite wall, measured" loading="lazy"></a>
@@ -293,6 +293,15 @@ em { color: var(--em-ink); font-style: italic; }
         <p class="blurb">C_S was validated, L_P benchmarked — but does the sulfur <em>metal</em>-partition L_S the ladle step actually computes carry? Against gas-controlled heats (Mohassab 2013, oxygen fixed by the gas — the only clean way to test the −log a_O term) it&#x27;s order-of-magnitude, not an upgrade: the clean subset under-predicts, and three confounds (FeO-laden C_S baseline, the a_O slope inseparable from FeO basicity, an a_O standard-state offset) mean the magnitude can&#x27;t be pinned. Two edges survive — water raises L_S ~×5 (engine blind), and the FeO oxygen anchor reads ~×2 low.</p>
         <code class="cmd">python -m steel.demo_slag_ls_validation</code>
         <div class="links"><a href="figures/steel-slag-ls-validation.png" target="_blank" rel="noopener">figure ↗</a><span class="sep">|</span><a href="https://github.com/BoykoNeov/steel-sim/blob/main/steel/demo_slag_ls_validation.py" target="_blank" rel="noopener">source ↗</a></div>
+      </div>
+    </article>
+    <article class="card" data-search="the co-variation wall, computed three holdout legs closed with &#x27;the term under test co-varies with the thing you must assume&#x27;. that is a statement about a design matrix, so it has numbers: variance-inflation factors, would-be standard errors bracketed between the repeatability floor and the cited model&#x27;s residual, and the smallest experiment that would split the confound. two prose verdicts move — healy&#x27;s 22350/t is *not* confounded on drain (vif 1.0; the block is the lime-term misfit) and the bainite refit is under-identified among ni/cr/mo, not on carbon — and the −log a_o term is as walled as adr 0009 said (±320 %), with a four-heat fix. nothing fitted, no engine touched (adr 0011). demo_identifiability validation">
+      <a class="shot" href="figures/steel-identifiability.png" target="_blank" rel="noopener"><img src="figures/steel-identifiability.png" alt="The co-variation wall, computed" loading="lazy"></a>
+      <div class="body">
+        <h3>The co-variation wall, computed</h3>
+        <p class="blurb">Three holdout legs closed with &#x27;the term under test co-varies with the thing you must assume&#x27;. That is a statement about a design matrix, so it has numbers: variance-inflation factors, would-be standard errors bracketed between the repeatability floor and the cited model&#x27;s residual, and the smallest experiment that would split the confound. Two prose verdicts move — Healy&#x27;s 22350/T is <em>not</em> confounded on Drain (VIF 1.0; the block is the lime-term misfit) and the bainite refit is under-identified among Ni/Cr/Mo, not on carbon — and the −log a_O term is as walled as ADR 0009 said (±320 %), with a four-heat fix. Nothing fitted, no engine touched (ADR 0011).</p>
+        <code class="cmd">python -m steel.demo_identifiability</code>
+        <div class="links"><a href="figures/steel-identifiability.png" target="_blank" rel="noopener">figure ↗</a><span class="sep">|</span><a href="https://github.com/BoykoNeov/steel-sim/blob/main/steel/demo_identifiability.py" target="_blank" rel="noopener">source ↗</a></div>
       </div>
     </article>
   </div>

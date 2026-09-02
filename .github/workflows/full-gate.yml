@@ -39,6 +39,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The viz-free fast lane: the always-on suite with ONLY the compute + test stacks installed
+  # (no matplotlib, no streamlit, no notebook stack, no pycalphad). This enforces ADR 0002's
+  # "the compute core and the test suite stay headless" — a stray top-level `import matplotlib`
+  # in an engine or validation module fails here even though the full gate (which installs
+  # everything) would never notice. The figure tests importorskip and SKIP by design; `-rs`
+  # prints them so the skip count is visible, not silent.
+  fast-lane-headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the compute core + test stack only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Fail loudly if a viz/optional stack leaked in
+        run: >
+          python -c "import importlib.util as u;
+          leaked=[m for m in ['matplotlib','streamlit','nbclient','pycalphad'] if u.find_spec(m) is not None];
+          assert not leaked, f'optional stacks present in the headless lane: {leaked}';
+          print('headless: compute core + pytest only')"
+      - name: Fast lane, headless
+        run: python -m pytest -m "not slow" -rs
+
   full-gate:
     runs-on: ubuntu-latest
     steps:

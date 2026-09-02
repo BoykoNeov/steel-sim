@@ -183,6 +183,17 @@ CATALOG: tuple[Entry, ...] = (
         "survive — water raises L_S ~×5 (engine blind), and the FeO oxygen anchor reads ~×2 low.",
     ),
     Entry(
+        "Validation", "demo_identifiability", "steel-identifiability.png",
+        "The co-variation wall, computed",
+        "Three holdout legs closed with 'the term under test co-varies with the thing you must assume'. "
+        "That is a statement about a design matrix, so it has numbers: variance-inflation factors, "
+        "would-be standard errors bracketed between the repeatability floor and the cited model's residual, "
+        "and the smallest experiment that would split the confound. Two prose verdicts move — Healy's "
+        "22350/T is *not* confounded on Drain (VIF 1.0; the block is the lime-term misfit) and the bainite "
+        "refit is under-identified among Ni/Cr/Mo, not on carbon — and the −log a_O term is as walled as "
+        "ADR 0009 said (±320 %), with a four-heat fix. Nothing fitted, no engine touched (ADR 0011).",
+    ),
+    Entry(
         "Stress", "demo_residual", "steel-residual-stress.png",
         "Residual stress & distortion",
         "The residual stress and distortion a quench locks into a section — the "

@@ -4405,3 +4405,66 @@ def p_segregation_dbtt_figure(d):
                  "grain-boundary-coverage mechanism (no tooth)", fontsize=11.0, fontweight="bold")
     fig.subplots_adjust(left=0.055, right=0.99, top=0.9, bottom=0.12, wspace=0.24)
     return fig
+
+
+def identifiability_figure(d):
+    """The co-variation wall, computed — three panels, one per wall (:mod:`steel.identifiability`).
+
+    ``d`` is a :class:`~steel.demo_identifiability.IdentifiabilityDemo` (computed VIFs / standard errors only —
+    this layer draws, ADR 0002). Each panel is a horizontal bar chart of the **variance-inflation factor** of
+    every cited term on the holdout as it stands (dark) and after the smallest statable **design fix** (light),
+    on a log axis with the VIF = 1 (orthogonal) and VIF = 10 (inseparable) guides. The term under test is
+    marked, and the panel's caption carries its would-be standard error as a percentage of the cited
+    coefficient — at the observed residual, at the repeatability floor where one exists, and after the fix.
+    Reading left to right: Healy's temperature term is already at VIF 1 (misfit-limited, not confounded); the
+    L_S ``−log a_O`` term is confounded with basicity and the fix removes it; the bainite factor's carbon axis is
+    clean while Ni/Mo are inseparable until single-alloy steels are added.
+    """
+    import matplotlib.pyplot as plt
+    from . import identifiability as idf
+
+    walls = d.walls
+    fig, axes = plt.subplots(1, 3, figsize=(15.2, 5.4))
+    for ax, w in zip(axes, walls):
+        names = [t.name for t in w.terms]
+        v_now = [min(t.vif, 90.0) for t in w.terms]
+        fixed = w.design.with_rows(_identifiability_fix_rows(w))
+        v_fix_all = idf.vif(fixed)
+        v_fix = [min(v_fix_all[n], 90.0) for n in names]
+        y = list(range(len(names)))
+        ax.barh([yy + 0.18 for yy in y], v_now, height=0.36, color="#2c3e50", label="holdout as it stands")
+        ax.barh([yy - 0.18 for yy in y], v_fix, height=0.36, color="#7fb3d5", label="after the design fix")
+        ax.set_yticks(y)
+        ax.set_yticklabels([f"{n}  ◀" if n == w.term_under_test else n for n in names], fontsize=9)
+        ax.set_xscale("log")
+        ax.set_xlim(0.5, 100.0)
+        ax.axvline(1.0, color="0.5", lw=1.0, ls="--")
+        ax.axvline(10.0, color="#c0392b", lw=1.0, ls=":")
+        ax.set_xlabel("VIF  —  1 = seen alone,  ≥10 = inseparable")
+        ax.set_title(w.wall.split(" — ")[0] + "\n" + w.wall.split(" — ")[1], fontsize=10.0, fontweight="bold")
+        ax.invert_yaxis()
+        ax.grid(True, axis="x", alpha=0.2)
+        g = w.grade
+        floor = "" if g.rel_floor is None else f"; ±{100 * g.rel_floor:.0f} % at the repeatability floor"
+        import textwrap
+        fix_txt = textwrap.fill(f"fix — {w.fix.description}: → ±{100 * w.fix.rel_after:.0f} %", 58)
+        ax.text(0.0, -0.30,
+                f"n = {w.design.n}, {w.design.k} terms; r({w.confound[0]}, {w.confound[1]}) = {w.confound[2]:+.2f}\n"
+                f"would-be SE on {w.term_under_test}: ±{100 * g.rel_observed:.0f} % at the observed residual\n"
+                f"{floor.lstrip('; ') or '(no repeatability floor tabulated)'}\n{fix_txt}",
+                transform=ax.transAxes, fontsize=7.9, va="top", ha="left")
+    axes[0].legend(loc="lower right", fontsize=8.0, framealpha=0.92)
+    fig.suptitle("The co-variation wall, computed: which cited terms the holdouts can see, and what data would "
+                 "split the rest (nothing fitted — ADR 0011)", fontsize=11.0, fontweight="bold")
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.84, bottom=0.36, wspace=0.34)
+    return fig
+
+
+def _identifiability_fix_rows(w):
+    """The hypothetical rows each wall's design fix appends (mirrors :mod:`steel.identifiability`)."""
+    from . import identifiability as idf
+    if w.term_under_test == "1e4/T":
+        return idf.healy_t_sweep_rows(w.fix.rows_added)
+    if w.term_under_test == "log a_O":
+        return idf.ls_matched_po2_rows()
+    return idf.bainite_single_alloy_rows()
