@@ -38,7 +38,14 @@ from game import presets as pr
 from game import products as gp
 from game import state as gs
 from game import teach as tc
-from game.figures import blow_curve_figure
+from game.figures import blow_curve_figure as _blow_curve_figure
+
+
+def blow_curve_figure(carbon: float):
+    """The blow-curve figure for one endpoint, with pyplot's registry hold dropped (so :func:`main`'s
+    cache — not matplotlib's global table — owns it; a rerun leaks nothing). Matplotlib stays lazy."""
+    from steel.plots import release_figure
+    return release_figure(_blow_curve_figure(carbon))
 
 _SESSION_KEY = "game_state"
 _ARC_KEY = "arc_state"
@@ -74,7 +81,11 @@ def _carbon_decision(st, state: gs.GameState) -> dict:
     }[pos.zone]
     (st.success if pos.zone == "on-aim" else st.warning)(msg)
     try:
-        st.pyplot(blow_curve_figure(carbon))
+        # Cached per endpoint and rendered once: dragging the slider back over a value it has
+        # already seen costs a re-display, not a rebuild.
+        from steel.plots import figure_png
+        fig = st.cache_resource(show_spinner=False, max_entries=128)(blow_curve_figure)(carbon)
+        st.image(figure_png(fig), width="stretch")
     except ImportError:
         st.info(_VIZ_HINT)
     if state.educational:

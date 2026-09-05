@@ -234,3 +234,16 @@ by shape (identifiability / model-structure misfit / domain / data starvation / 
 **ADR 0011**, and the discipline itself is stated once in **[`docs/METHOD.md`](../METHOD.md)**. Two of the
 prose walls moved when computed (Healy's T-term is misfit-limited, not confounded; the bainite refit is
 under-identified among Ni/Cr/Mo, not on carbon); the recommended order is in that plan's §3.5.
+
+---
+
+## E. Visuals & performance — `visuals-performance.md` (2026-09-05)
+
+Not a physics direction: the **surfaces** got a pass. The residual-stress solver's inner
+bisection became an exact breakpoint solve (~11× on every residual/heat-state/fracture call),
+the three Streamlit apps memoize every compute and figure and re-display rendered bytes
+(slider moves ~9 s → ~0.5 s), the fast lane dropped ~80 s → ~22 s, and the gallery page gained
+a lightbox, a theme toggle and copy buttons. What remains — a figure-by-figure layout audit,
+thumbnails for the gallery, the solidification/thermal-march hot spots, a matplotlib house
+style — is written up as a step-by-step plan a smaller model can execute:
+[`visuals-performance.md`](visuals-performance.md).

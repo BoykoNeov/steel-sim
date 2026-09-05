@@ -21,6 +21,13 @@ from steel.sweep import STEELS
 PATH = FreezingPath(T_sol=1438.0, T_liq=1498.0)        # ~4140, 60 °C freezing range
 
 
+# Under `-n auto` (pytest-xdist, `--dist loadgroup`) tests are distributed one by one, so a
+# module-scoped fixture is rebuilt on EVERY worker that receives one of them — three ~10 s
+# chill-slab solves instead of one, measured. Pinning the module to one xdist group keeps the
+# fixture a genuine build-once (the group name only needs to be unique to this module).
+pytestmark = pytest.mark.xdist_group("solidification_module")
+
+
 @pytest.fixture(scope="module")
 def field():
     """One small chill-slab solve, shared across the by-construction tests (40 mm half-section)."""

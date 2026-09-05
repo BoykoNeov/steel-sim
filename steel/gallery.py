@@ -593,104 +593,175 @@ CATALOG: tuple[Entry, ...] = (
 # The page styles itself for BOTH color schemes via CSS variables: dark is the default,
 # `prefers-color-scheme: light` swaps the palette. Figures are banked on white, so the
 # thumbnail well (`--shot-bg`) stays white in both schemes.
-_CSS = """\
-:root {
-  --bg: #0e1014; --panel: #161a21; --panel2: #1c212b; --ink: #e8eaef; --muted: #9aa3b2;
-  --line: #29303c; --accent: #ff8a3d; --accent2: #6cb5ff; --code: #0a0c10;
-  --cmd-ink: #cfe3ff; --em-ink: #c8cee0; --shot-bg: #ffffff; --veil: rgba(14, 16, 20, 0.86);
-  --hover-line: #445067; --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
-}
-@media (prefers-color-scheme: light) {
-  :root {
+_LIGHT_VARS = """\
     --bg: #f5f6f8; --panel: #ffffff; --panel2: #eef0f4; --ink: #1d222b; --muted: #5c6572;
     --line: #dcdfe6; --accent: #d3641a; --accent2: #1f6fd6; --code: #eef0f4;
     --cmd-ink: #17457a; --em-ink: #333c4d; --shot-bg: #ffffff; --veil: rgba(245, 246, 248, 0.88);
-    --hover-line: #b9bfcb; --shadow: 0 12px 26px rgba(25, 31, 42, 0.10);
-  }
-}
-* { box-sizing: border-box; }
-body {
-  margin: 0; background: var(--bg); color: var(--ink);
-  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-}
-body::before { content: ""; display: block; height: 3px;
-               background: linear-gradient(90deg, #ff5d1f, #ff8a3d, #ffc46b, #6cb5ff); }
-a { color: var(--accent2); text-decoration: none; }
-a:hover { text-decoration: underline; }
-.wrap { max-width: 1180px; margin: 0 auto; padding: 30px 20px 64px; }
-header h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.015em; }
-header h1 .hot { background: linear-gradient(90deg, #ff5d1f, #ff9a4d, #ffc46b);
-                 -webkit-background-clip: text; background-clip: text; color: transparent; }
-header .tag { color: var(--muted); margin: 0 0 10px; font-size: 16px; max-width: 72ch; }
-.stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
-.stats li { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line);
-            border-radius: 999px; padding: 2px 11px; background: var(--panel); }
-.stats li b { color: var(--accent); font-weight: 600; }
-.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;
-        margin: 0 0 14px; }
-.way { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-.way h3 { margin: 0 0 4px; font-size: 15px; }
-.way p { margin: 0; color: var(--muted); font-size: 13.5px; }
-code, .cmd { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
-.cmd { display: block; background: var(--code); border: 1px solid var(--line); border-radius: 8px;
-       padding: 7px 10px; font-size: 13px; color: var(--cmd-ink); overflow-x: auto; }
-.note { color: var(--muted); font-size: 13.5px; margin: 6px 0 10px; }
-nav.toc { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
-          overflow-x: auto; margin: 0 -20px; padding: 10px 20px;
-          background: var(--veil); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-          border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-nav.toc a { flex: none; font-size: 12.5px; color: var(--muted); border: 1px solid var(--line);
-            border-radius: 999px; padding: 3px 11px; white-space: nowrap;
-            transition: color .12s, border-color .12s; }
-nav.toc a:hover { color: var(--accent); border-color: var(--accent); text-decoration: none; }
-nav.toc input { flex: none; width: 200px; font: inherit; font-size: 13px; color: var(--ink);
-                background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
-                padding: 4px 13px; outline: none; }
-nav.toc input:focus { border-color: var(--accent); }
-nav.toc input::placeholder { color: var(--muted); }
-#noresults { color: var(--muted); font-size: 14px; margin: 28px 0; }
-h2.section { display: flex; align-items: baseline; gap: 10px; font-size: 13px;
-             text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent);
-             border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 34px 0 16px;
-             scroll-margin-top: 62px; }
-h2.section .count { font-weight: 400; color: var(--muted); letter-spacing: 0; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-        display: flex; flex-direction: column;
-        transition: border-color .15s, transform .15s, box-shadow .15s; }
-.card:hover { border-color: var(--hover-line); transform: translateY(-3px); box-shadow: var(--shadow); }
-.card .shot { display: block; background: var(--panel2); border-bottom: 1px solid var(--line);
-              overflow: hidden; }
-.card .shot img { display: block; width: 100%; height: 188px; object-fit: contain;
-                  background: var(--shot-bg); transition: transform .25s ease; }
-.card:hover .shot img { transform: scale(1.025); }
-.card .body { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 9px; flex: 1; }
-.card h3 { margin: 0; font-size: 17px; }
-.card .blurb { margin: 0; color: var(--muted); font-size: 13.5px; flex: 1; }
-.card .blurb strong { color: var(--em-ink); font-weight: 600; }
-.card .blurb code { font-size: 12px; }
-.card .links { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; padding-top: 2px;
-               border-top: 1px solid var(--line); margin-top: 2px; }
-.card .links .sep { color: var(--line); }
-.chip { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
-        border-radius: 999px; padding: 1px 8px; }
-.hide { display: none !important; }
-footer { color: var(--muted); font-size: 13px; margin-top: 44px; border-top: 1px solid var(--line);
-         padding-top: 18px; }
-em { color: var(--em-ink); font-style: italic; }
+    --hover-line: #b9bfcb; --shadow: 0 12px 26px rgba(25, 31, 42, 0.10); --lb-veil: rgba(20, 24, 32, 0.78);
 """
 
-# The one script on the page: the nav filter box. Typing narrows the cards by title / blurb /
-# module / topic (each card carries a lowercased `data-search` attribute); sections whose cards
-# are all filtered out hide with them. Pure vanilla JS, no dependencies, degrades to nothing.
+# Dark is the base palette; the light one is applied twice — by the system preference (unless the
+# visitor pinned dark) and by an explicit pin — so one set of light variables serves both paths.
+_CSS = f"""\
+:root {{
+  --bg: #0e1014; --panel: #161a21; --panel2: #1c212b; --ink: #e8eaef; --muted: #9aa3b2;
+  --line: #29303c; --accent: #ff8a3d; --accent2: #6cb5ff; --code: #0a0c10;
+  --cmd-ink: #cfe3ff; --em-ink: #c8cee0; --shot-bg: #ffffff; --veil: rgba(14, 16, 20, 0.86);
+  --hover-line: #445067; --shadow: 0 12px 32px rgba(0, 0, 0, 0.38); --lb-veil: rgba(6, 8, 12, 0.86);
+  color-scheme: dark;
+}}
+@media (prefers-color-scheme: light) {{
+  :root:not([data-theme="dark"]) {{
+{_LIGHT_VARS}    color-scheme: light;
+  }}
+}}
+:root[data-theme="light"] {{
+{_LIGHT_VARS}  color-scheme: light;
+}}
+* {{ box-sizing: border-box; }}
+body {{
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}}
+body::before {{ content: ""; display: block; height: 3px;
+               background: linear-gradient(90deg, #ff5d1f, #ff8a3d, #ffc46b, #6cb5ff); }}
+a {{ color: var(--accent2); text-decoration: none; }}
+a:hover {{ text-decoration: underline; }}
+.wrap {{ max-width: 1180px; margin: 0 auto; padding: 30px 20px 64px; }}
+header h1 {{ margin: 0 0 6px; font-size: 32px; letter-spacing: -0.015em; }}
+header h1 .hot {{ background: linear-gradient(90deg, #ff5d1f, #ff9a4d, #ffc46b);
+                 -webkit-background-clip: text; background-clip: text; color: transparent; }}
+header .tag {{ color: var(--muted); margin: 0 0 10px; font-size: 16px; max-width: 72ch; }}
+.stats {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }}
+.stats li {{ font-size: 12.5px; color: var(--muted); border: 1px solid var(--line);
+            border-radius: 999px; padding: 2px 11px; background: var(--panel); }}
+.stats li b {{ color: var(--accent); font-weight: 600; }}
+.ways {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;
+        margin: 0 0 14px; }}
+.way {{ background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }}
+.way h3 {{ margin: 0 0 4px; font-size: 15px; }}
+.way p {{ margin: 0; color: var(--muted); font-size: 13.5px; }}
+code, .cmd {{ font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }}
+.cmdrow {{ display: flex; align-items: stretch; background: var(--code); border: 1px solid var(--line);
+          border-radius: 8px; overflow: hidden; }}
+.cmd {{ flex: 1; display: block; padding: 7px 10px; font-size: 13px; color: var(--cmd-ink);
+       overflow-x: auto; white-space: nowrap; }}
+.copy {{ flex: none; font: inherit; font-size: 11.5px; color: var(--muted); background: transparent;
+        border: 0; border-left: 1px solid var(--line); padding: 0 10px; cursor: pointer;
+        transition: color .12s, background .12s; }}
+.copy:hover {{ color: var(--accent); background: var(--panel2); }}
+.copy.done {{ color: #4a9b5e; }}
+.note {{ color: var(--muted); font-size: 13.5px; margin: 6px 0 10px; }}
+nav.toc {{ position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px;
+          margin: 0 -20px; padding: 10px 20px;
+          background: var(--veil); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+          border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }}
+nav.toc .chips {{ flex: 1; display: flex; align-items: center; gap: 8px; overflow-x: auto; min-width: 0;
+                  scrollbar-width: none; -ms-overflow-style: none; }}
+nav.toc .chips::-webkit-scrollbar {{ display: none; }}
+nav.toc a {{ flex: none; font-size: 12.5px; color: var(--muted); border: 1px solid var(--line);
+            border-radius: 999px; padding: 3px 11px; white-space: nowrap;
+            transition: color .12s, border-color .12s; }}
+nav.toc a:hover {{ color: var(--accent); border-color: var(--accent); text-decoration: none; }}
+nav.toc input {{ flex: none; width: 200px; font: inherit; font-size: 13px; color: var(--ink);
+                background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+                padding: 4px 13px; outline: none; }}
+nav.toc input:focus {{ border-color: var(--accent); }}
+nav.toc input::placeholder {{ color: var(--muted); }}
+#theme {{ flex: none; font: inherit; font-size: 16px; line-height: 1; color: var(--muted); background: var(--panel);
+         border: 1px solid var(--line); border-radius: 999px; width: 32px; height: 28px; cursor: pointer; }}
+#theme:hover {{ color: var(--accent); border-color: var(--accent); }}
+#noresults {{ color: var(--muted); font-size: 14px; margin: 28px 0; }}
+h2.section {{ display: flex; align-items: baseline; gap: 10px; font-size: 13px;
+             text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent);
+             border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 34px 0 16px;
+             scroll-margin-top: 62px; }}
+h2.section .count {{ font-weight: 400; color: var(--muted); letter-spacing: 0; }}
+.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; }}
+.card {{ background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+        display: flex; flex-direction: column;
+        transition: border-color .15s, transform .15s, box-shadow .15s; }}
+.card:hover {{ border-color: var(--hover-line); transform: translateY(-3px); box-shadow: var(--shadow); }}
+.card .shot {{ display: block; background: var(--panel2); border-bottom: 1px solid var(--line);
+              overflow: hidden; cursor: zoom-in; }}
+.card .shot img {{ display: block; width: 100%; height: 188px; object-fit: contain;
+                  background: var(--shot-bg); transition: transform .25s ease; }}
+.card:hover .shot img {{ transform: scale(1.025); }}
+.card .body {{ padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 9px; flex: 1; }}
+.card h3 {{ margin: 0; font-size: 17px; }}
+.card .blurb {{ margin: 0; color: var(--muted); font-size: 13.5px; flex: 1; }}
+.card .blurb strong {{ color: var(--em-ink); font-weight: 600; }}
+.card .blurb code {{ font-size: 12px; }}
+.card .links {{ display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; padding-top: 2px;
+               border-top: 1px solid var(--line); margin-top: 2px; }}
+.card .links .sep {{ color: var(--line); }}
+.chip {{ display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--line);
+        border-radius: 999px; padding: 1px 8px; }}
+.hide {{ display: none !important; }}
+footer {{ color: var(--muted); font-size: 13px; margin-top: 44px; border-top: 1px solid var(--line);
+         padding-top: 18px; }}
+em {{ color: var(--em-ink); font-style: italic; }}
+/* the lightbox — click a card's figure to read it full-size without leaving the page */
+#lb {{ position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 24px; background: var(--lb-veil);
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }}
+#lb.hide {{ display: none; }}
+#lb .frame {{ position: relative; max-width: min(1400px, 100%); width: 100%; background: var(--panel);
+             border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow);
+             display: flex; flex-direction: column; max-height: 100%; }}
+#lb .stage {{ background: #ffffff; display: flex; align-items: center; justify-content: center;
+             min-height: 0; flex: 1; }}
+#lb .stage img {{ display: block; max-width: 100%; max-height: calc(100vh - 190px); object-fit: contain; }}
+#lb .cap {{ padding: 12px 16px 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px;
+           border-top: 1px solid var(--line); }}
+#lb .cap h3 {{ margin: 0; font-size: 16px; flex: 1 1 100%; }}
+#lb .cap p {{ margin: 0; color: var(--muted); font-size: 13.5px; flex: 1 1 100%; }}
+#lb .cap .pos {{ color: var(--muted); font-size: 12.5px; }}
+#lb .cap .links {{ display: flex; gap: 12px; font-size: 13px; }}
+#lb .cap code {{ font-size: 12px; color: var(--cmd-ink); }}
+#lb button {{ position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 56px;
+             border: 1px solid var(--line); border-radius: 10px; background: var(--veil); color: var(--ink);
+             font-size: 22px; line-height: 1; cursor: pointer; opacity: .85; }}
+#lb button:hover {{ opacity: 1; border-color: var(--accent); color: var(--accent); }}
+#lb .prev {{ left: 10px; }}
+#lb .next {{ right: 10px; }}
+#lb .close {{ top: 10px; right: 10px; transform: none; width: 34px; height: 34px; font-size: 18px; }}
+@media (max-width: 640px) {{
+  nav.toc input {{ width: 140px; }}
+  #lb {{ padding: 8px; }}
+  #lb .stage img {{ max-height: calc(100vh - 220px); }}
+}}
+"""
+
+# The page's script — four small behaviours, vanilla JS, no dependencies, each degrading to nothing:
+# the nav filter box (typing narrows the cards by title / blurb / module / topic via each card's
+# lowercased `data-search`; sections whose cards all vanish hide with them), the theme toggle
+# (system preference by default; a click pins light or dark in localStorage), the lightbox (a card's
+# figure opens full-size in an overlay with prev/next + keyboard, instead of a new tab — the plain
+# link is still the no-JS fallback), and the copy button on every run command.
 _JS = """\
 (function () {
+  // -- theme: system by default; a click pins light/dark (remembered) ----------------------
+  var root = document.documentElement, tbtn = document.getElementById('theme');
+  var KEY = 'steel-sim-theme';
+  function systemDark() { return window.matchMedia('(prefers-color-scheme: dark)').matches; }
+  function current() { return root.getAttribute('data-theme') || (systemDark() ? 'dark' : 'light'); }
+  function paint() { if (tbtn) tbtn.textContent = current() === 'dark' ? '\\u2600' : '\\u263E'; }
+  try { var saved = localStorage.getItem(KEY); if (saved) root.setAttribute('data-theme', saved); } catch (e) {}
+  paint();
+  if (tbtn) tbtn.addEventListener('click', function () {
+    var next = current() === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem(KEY, next); } catch (e) {}
+    paint();
+  });
+
+  // -- filter ---------------------------------------------------------------------------
   var q = document.getElementById('q');
-  if (!q) return;
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));
   var grids = Array.prototype.slice.call(document.querySelectorAll('.grid'));
   var none = document.getElementById('noresults');
-  q.addEventListener('input', function () {
+  if (q) q.addEventListener('input', function () {
     var t = q.value.trim().toLowerCase();
     var any = false;
     cards.forEach(function (c) {
@@ -705,6 +776,61 @@ _JS = """\
       if (h && h.classList.contains('section')) h.classList.toggle('hide', !vis);
     });
     none.classList.toggle('hide', any);
+  });
+
+  // -- copy the run command ----------------------------------------------------------------
+  Array.prototype.forEach.call(document.querySelectorAll('.copy'), function (b) {
+    b.addEventListener('click', function () {
+      var text = b.getAttribute('data-cmd');
+      var done = function () { b.textContent = 'copied \\u2713'; b.classList.add('done');
+                               setTimeout(function () { b.textContent = 'copy'; b.classList.remove('done'); }, 1400); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, done);
+      else { var r = document.createRange(); r.selectNodeContents(b.previousElementSibling);
+             var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); done(); }
+    });
+  });
+
+  // -- lightbox -----------------------------------------------------------------------------
+  var lb = document.getElementById('lb');
+  if (!lb) return;
+  var img = lb.querySelector('.stage img'), title = lb.querySelector('.cap h3'),
+      blurb = lb.querySelector('.cap p'), pos = lb.querySelector('.cap .pos'),
+      full = lb.querySelector('.cap .full'), src = lb.querySelector('.cap .src'),
+      cmd = lb.querySelector('.cap code');
+  var idx = -1;
+  function visible() { return cards.filter(function (c) { return !c.classList.contains('hide'); }); }
+  function show(i) {
+    var vis = visible(); if (!vis.length) return;
+    idx = (i + vis.length) % vis.length;
+    var c = vis[idx], shot = c.querySelector('.shot'), im = shot.querySelector('img');
+    img.src = shot.getAttribute('href'); img.alt = im.alt;
+    title.textContent = c.querySelector('h3').textContent;
+    blurb.innerHTML = c.querySelector('.blurb').innerHTML;
+    cmd.textContent = c.querySelector('.cmd').textContent;
+    full.href = shot.getAttribute('href');
+    src.href = c.querySelector('.links a[href*="github.com"]').href;
+    pos.textContent = (idx + 1) + ' / ' + vis.length;
+    lb.classList.remove('hide'); document.body.style.overflow = 'hidden';
+    // warm the neighbours so prev/next feel instant
+    [idx + 1, idx - 1].forEach(function (j) { var n = vis[(j + vis.length) % vis.length];
+      if (n) { var pre = new Image(); pre.src = n.querySelector('.shot').getAttribute('href'); } });
+  }
+  function hide() { lb.classList.add('hide'); document.body.style.overflow = ''; idx = -1; }
+  cards.forEach(function (c) {
+    c.querySelector('.shot').addEventListener('click', function (ev) {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) return;   // let 'open in new tab' through
+      ev.preventDefault(); show(visible().indexOf(c));
+    });
+  });
+  lb.querySelector('.prev').addEventListener('click', function () { show(idx - 1); });
+  lb.querySelector('.next').addEventListener('click', function () { show(idx + 1); });
+  lb.querySelector('.close').addEventListener('click', hide);
+  lb.addEventListener('click', function (ev) { if (ev.target === lb) hide(); });
+  document.addEventListener('keydown', function (ev) {
+    if (lb.classList.contains('hide')) return;
+    if (ev.key === 'Escape') hide();
+    else if (ev.key === 'ArrowRight') show(idx + 1);
+    else if (ev.key === 'ArrowLeft') show(idx - 1);
   });
 })();
 """
@@ -747,14 +873,16 @@ def _card_html(e: Entry) -> str:
         links.append(f'<span class="chip">app: {_esc(e.app)}</span>')
     links_html = '<span class="sep">|</span>'.join(links)
     search = _esc(f"{e.title} {e.blurb} {e.module} {e.topic}".lower())
+    cmd = f"python -m {e.package}.{e.module}"
     return (
         f'    <article class="card" data-search="{search}">\n'
         f'      <a class="shot" href="{fig_rel}" target="_blank" rel="noopener">'
-        f'<img src="{fig_rel}" alt="{_esc(e.title)}" loading="lazy"></a>\n'
+        f'<img src="{fig_rel}" alt="{_esc(e.title)}" loading="lazy" decoding="async"></a>\n'
         '      <div class="body">\n'
         f'        <h3>{_esc(e.title)}</h3>\n'
         f'        <p class="blurb">{_rich(e.blurb)}</p>\n'
-        f'        <code class="cmd">python -m {e.package}.{e.module}</code>\n'
+        f'        <div class="cmdrow"><code class="cmd">{cmd}</code>'
+        f'<button class="copy" type="button" data-cmd="{cmd}" aria-label="Copy the run command">copy</button></div>\n'
         f'        <div class="links">{links_html}</div>\n'
         '      </div>\n'
         '    </article>'
@@ -773,7 +901,7 @@ def _topics() -> list[tuple[str, int]]:
 
 
 def _nav_html() -> str:
-    """The sticky topic nav: a live filter box plus one jump-chip per section."""
+    """The sticky topic nav: a live filter box, one jump-chip per section, and the theme toggle."""
     chips = "".join(
         f'    <a href="#{_slug(topic)}">{_esc(topic)}</a>\n' for topic, _ in _topics()
     )
@@ -781,7 +909,10 @@ def _nav_html() -> str:
         '  <nav class="toc">\n'
         '    <input id="q" type="search" placeholder="Filter demos…" autocomplete="off"\n'
         '           aria-label="Filter demos by title, blurb, or module name">\n'
+        '    <div class="chips">\n'
         f"{chips}"
+        '    </div>\n'
+        '    <button id="theme" type="button" title="Toggle light / dark" aria-label="Toggle light or dark theme">\u263E</button>\n'
         "  </nav>"
     )
 
@@ -847,6 +978,7 @@ def render_html() -> str:
         '<head>\n'
         '  <meta charset="utf-8">\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '  <meta name="color-scheme" content="dark light">\n'
         '  <title>steel-sim — visual gallery &amp; guided tour</title>\n'
         f'  <style>\n{_CSS}  </style>\n'
         '</head>\n'
@@ -855,7 +987,7 @@ def render_html() -> str:
         '  <header>\n'
         '    <h1><span class="hot">steel-sim</span> — visual gallery &amp; guided tour</h1>\n'
         '    <p class="tag">Composition + cooling in, microstructure and properties out. '
-        'Click any card to open its figure full-size, or copy its run command. '
+        'Click any card’s figure to open it full-size (arrow keys step through), or copy its run command. '
         'Every surface of the simulator — visualizations, demos, experiments, and the '
         'notebook — in one place.</p>\n'
         f'{stats}\n'
@@ -882,6 +1014,17 @@ def render_html() -> str:
         f'&nbsp;·&nbsp; <a href="https://github.com/BoykoNeov/steel-sim" target="_blank" '
         'rel="noopener">repository</a>\n'
         '  </footer>\n'
+        '  </div>\n'
+        '  <div id="lb" class="hide" role="dialog" aria-modal="true" aria-label="Figure viewer">\n'
+        '    <div class="frame">\n'
+        '      <div class="stage"><img src="" alt=""></div>\n'
+        '      <div class="cap"><h3></h3><p></p><span class="pos"></span><code></code>'
+        '<span class="links"><a class="full" href="#" target="_blank" rel="noopener">full-size ↗</a>'
+        '<a class="src" href="#" target="_blank" rel="noopener">source ↗</a></span></div>\n'
+        '      <button class="prev" type="button" aria-label="Previous figure">‹</button>\n'
+        '      <button class="next" type="button" aria-label="Next figure">›</button>\n'
+        '      <button class="close" type="button" aria-label="Close">✕</button>\n'
+        '    </div>\n'
         '  </div>\n'
         f'  <script>\n{_JS}  </script>\n'
         '</body>\n'

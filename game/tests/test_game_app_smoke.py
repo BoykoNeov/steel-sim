@@ -54,6 +54,8 @@ class FakeSt:
     def expander(self, *a, **k): return _Box()
     def progress(self, *a, **k): pass
     def pyplot(self, *a, **k): pass
+    def image(self, *a, **k): pass
+    def cache_resource(self, **k): return lambda fn: fn        # the app memoizes its figure builder
 
     def __getattr__(self, name):                         # markdown/caption/success/warning/info/title/rerun/...
         def _noop(*a, **k): return None

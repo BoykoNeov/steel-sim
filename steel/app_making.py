@@ -421,64 +421,71 @@ def casting_readout(grade: str, modulus_mm: float) -> dict:
 # --------------------------------------------------------------------------- #
 # 2. Figure builders — wrap the banked demo pipelines + plots.* (matplotlib lazy)
 # --------------------------------------------------------------------------- #
+def _release(fig):
+    """Hand a built figure back with pyplot's registry hold dropped (see :func:`steel.plots.release_figure`)
+    — so the figure's lifetime belongs to :func:`main`'s cache, and a Streamlit rerun leaks nothing."""
+    from steel.plots import release_figure
+    return release_figure(fig)
+
+
 def reduction_overview_figure():
     """The F1 Ellingham figure — the banked demo arrays through the render layer (matplotlib lazy)."""
     from steel.demo_reduction import compute
     from steel.plots import ellingham_figure
-    return ellingham_figure(compute())
+    return _release(ellingham_figure(compute()))
 
 
 def spine_overview_figure():
     """The spine propagation figure — the banked heat-state demo (well vs under-dosed)."""
     from steel.demo_heat_state import compute
     from steel.plots import heat_state_figure
-    return heat_state_figure(compute())
+    return _release(heat_state_figure(compute()))
 
 
 def refining_overview_figure():
     """The F2 refining figure — the banked decarb/deox/degas demo arrays."""
     from steel.demo_refining import compute
     from steel.plots import refining_figure
-    return refining_figure(compute())
+    return _release(refining_figure(compute()))
 
 
 def slag_overview_figure():
     """The F2 slag-partition figure — the banked dephos/desulf demo arrays."""
     from steel.demo_slag import compute
     from steel.plots import slag_figure
-    return slag_figure(compute())
+    return _release(slag_figure(compute()))
 
 
 def ladle_overview_figure():
     """The F3 trim figure — the banked alloy-to-grade / recovery-shortfall demo arrays."""
     from steel.demo_ladle import compute
     from steel.plots import ladle_figure
-    return ladle_figure(compute())
+    return _release(ladle_figure(compute()))
 
 
 def carbon_carryin_overview_figure():
     """The F3 carbon-carry-in figure — the banked HC-vs-LC ferroalloy / carbon→hardness demo arrays."""
     from steel.demo_carbon_carry_in import compute
     from steel.plots import carbon_carry_in_figure
-    return carbon_carry_in_figure(compute())
+    return _release(carbon_carry_in_figure(compute()))
 
 
 def deox_recovery_overview_figure():
     """The F2→F3 deox→recovery figure — the banked recovery-vs-O / landed-Mn-per-grade demo arrays."""
     from steel.demo_deox_recovery import compute
     from steel.plots import deox_recovery_figure
-    return deox_recovery_figure(compute())
+    return _release(deox_recovery_figure(compute()))
 
 
 def casting_overview_figure():
     """The F4 casting figure — the banked Scheil-segregation / front-to-back demo arrays."""
     from steel.demo_casting import compute
     from steel.plots import casting_figure
-    return casting_figure(compute())
+    return _release(casting_figure(compute()))
 
 
 def solidification_compute():
-    """The F4 solidification demo object (the app's one heavy compute — memoized by :func:`main`)."""
+    """The F4 solidification demo object (the app's heaviest compute — cached by :func:`main` like the rest)."""
     from steel.demo_solidification import compute
     return compute()
 
@@ -486,12 +493,12 @@ def solidification_compute():
 def solidification_overview_figure(demo):
     """The F4 latent-heat solidification figure — the precomputed demo through the render layer.
 
-    Takes the (memoized) demo so the heavy chill-slab solve runs once per session, not per rerun —
-    the one place this app departs from the cheap "compute inside the builder" pattern, the same way
-    :mod:`app`'s residual section memoizes its expensive three-solve compute.
+    Takes the (cached) demo so the heavy chill-slab solve runs once per process, not per rerun —
+    the one place this app departs from the "compute inside the builder" pattern (the builders are
+    themselves cached by :func:`main`, so the pattern costs nothing after the first run).
     """
     from steel.plots import solidification_figure
-    return solidification_figure(demo)
+    return _release(solidification_figure(demo))
 
 
 # --------------------------------------------------------------------------- #
@@ -535,6 +542,29 @@ def main() -> None:
     )
     viz_hint = "Install the figures: `pip install -e .[viz,app]`"
 
+    # ---- caching: Streamlit re-executes this whole function on every widget change; un-cached,
+    # each slider move re-ran every section's demo pipeline AND rebuilt every figure (measured
+    # ~7 s per move). Memoized (same object handed back, no pickling — results are immutable),
+    # a move costs only the readout of the section whose knob moved. The builders `_release`
+    # their figures so the cache, not pyplot's registry, owns them; `show` renders each once.
+    memo_fig = st.cache_resource(show_spinner=False, max_entries=128)
+    reduction_overview_figure_c = memo_fig(reduction_overview_figure)
+    spine_overview_figure_c = memo_fig(spine_overview_figure)
+    refining_overview_figure_c = memo_fig(refining_overview_figure)
+    slag_overview_figure_c = memo_fig(slag_overview_figure)
+    ladle_overview_figure_c = memo_fig(ladle_overview_figure)
+    carbon_carryin_overview_figure_c = memo_fig(carbon_carryin_overview_figure)
+    deox_recovery_overview_figure_c = memo_fig(deox_recovery_overview_figure)
+    casting_overview_figure_c = memo_fig(casting_overview_figure)
+    solidification_overview_figure_c = memo_fig(solidification_overview_figure)
+    solidification_compute_c = st.cache_resource(
+        show_spinner="Solving the chill-slab solidification field…")(solidification_compute)
+
+    def show(fig):
+        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
+        from steel.plots import figure_png
+        st.image(figure_png(fig), width="stretch")
+
     # ---- F1 — reduction ---------------------------------------------------- #
     st.subheader("F1 · Reduction — can carbon pull the oxygen off iron?")
     T_red = st.slider("Furnace temperature (°C)", int(RED_T_MIN), int(RED_T_MAX), 1200, 25)
@@ -550,7 +580,7 @@ def main() -> None:
         + " — the same order F1's Ellingham diagram draws, the order the ladle kill chemistry reads."
     )
     try:
-        st.pyplot(reduction_overview_figure())
+        show(reduction_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -569,7 +599,7 @@ def main() -> None:
         f"is the martensite fraction crossing the {sr['spec_str']} spec, carried on the Heat downstream."
     )
     try:
-        st.pyplot(spine_overview_figure())
+        show(spine_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -589,7 +619,7 @@ def main() -> None:
     )
     st.table(fr["hierarchy_rows"])
     try:
-        st.pyplot(refining_overview_figure())
+        show(refining_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -608,7 +638,7 @@ def main() -> None:
         "(needs a killed, low-oxygen bath) — opposite oxygen dependence from independent sources."
     )
     try:
-        st.pyplot(slag_overview_figure())
+        show(slag_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -629,7 +659,7 @@ def main() -> None:
         "consequence of the same shortfall."
     )
     try:
-        st.pyplot(ladle_overview_figure())
+        show(ladle_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -653,7 +683,7 @@ def main() -> None:
         "representative assays — an order-of-magnitude coherence number, no fitted constant."
     )
     try:
-        st.pyplot(carbon_carryin_overview_figure())
+        show(carbon_carryin_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -677,7 +707,7 @@ def main() -> None:
         "under-trim hero in the panel above has to be hand-set: the coupling alone cannot drive a heat off grade."
     )
     try:
-        st.pyplot(deox_recovery_overview_figure())
+        show(deox_recovery_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -697,16 +727,13 @@ def main() -> None:
                "Scheil over-predicts interstitial C):")
     st.table(cr2["ratio_rows"])
     try:
-        st.pyplot(casting_overview_figure())
+        show(casting_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
     # ---- F4 — solidification (the heavy, memoized one) --------------------- #
     st.subheader("F4 · Solidification — the latent-heat field, validated against the Stefan solution")
-    if "solidification_demo" not in st.session_state:
-        with st.spinner("Solving the chill-slab solidification field…"):
-            st.session_state["solidification_demo"] = solidification_compute()
-    demo = st.session_state["solidification_demo"]
+    demo = solidification_compute_c()          # the heavy solve — cached, spinner only on a miss
     f1, f2 = st.columns(2)
     f1.metric("Centre freezes last (with transform)", f"{demo.centre_freeze_on:,.0f} s")
     f2.metric("Conservation residual", f"{demo.conservation_resid:.1e}")
@@ -716,7 +743,7 @@ def main() -> None:
         "one-phase Stefan solution (the figure's overlay); enthalpy is conserved to the residual above."
     )
     try:
-        st.pyplot(solidification_overview_figure(demo))
+        show(solidification_overview_figure_c(demo))
     except ImportError:
         st.info(viz_hint)
 

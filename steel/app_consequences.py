@@ -549,67 +549,74 @@ def wootz_readout(carbon_pct: float, v_ppm: float, forge_peak_C: float) -> dict:
 # --------------------------------------------------------------------------- #
 # 2. Figure builders — wrap the banked demo pipelines + plots.* (matplotlib lazy)
 # --------------------------------------------------------------------------- #
+def _release(fig):
+    """Hand a built figure back with pyplot's registry hold dropped (see :func:`steel.plots.release_figure`)
+    — so the figure's lifetime belongs to :func:`main`'s cache, and a Streamlit rerun leaks nothing."""
+    from steel.plots import release_figure
+    return release_figure(fig)
+
+
 def impurity_window_overview_figure():
     """The cold-short/red-short figure — the banked impurity-window demo through the render layer."""
     from steel.demo_impurity_window import compute
     from steel.plots import impurity_window_figure
-    return impurity_window_figure(compute())
+    return _release(impurity_window_figure(compute()))
 
 
 def temper_embrittlement_overview_figure():
     """The reversible temper-embrittlement figure — the banked four-levers / reversibility demo."""
     from steel.demo_temper_embrittlement import compute
     from steel.plots import temper_embrittlement_figure
-    return temper_embrittlement_figure(compute())
+    return _release(temper_embrittlement_figure(compute()))
 
 
 def tme_overview_figure():
     """The tempered-martensite-embrittlement figure — the banked trough / two-gates / irreversibility demo."""
     from steel.demo_tempered_martensite_embrittlement import compute
     from steel.plots import tempered_martensite_embrittlement_figure
-    return tempered_martensite_embrittlement_figure(compute())
+    return _release(tempered_martensite_embrittlement_figure(compute()))
 
 
 def hydrogen_flaking_overview_figure():
     """The hydrogen-flaking figure — the banked section/bake desorption demo arrays."""
     from steel.demo_hydrogen_flaking import compute
     from steel.plots import hydrogen_flaking_figure
-    return hydrogen_flaking_figure(compute())
+    return _release(hydrogen_flaking_figure(compute()))
 
 
 def gas_porosity_overview_figure():
     """The gas-porosity figure — the banked carbon-decides demo arrays."""
     from steel.demo_gas_porosity import compute
     from steel.plots import gas_porosity_figure
-    return gas_porosity_figure(compute())
+    return _release(gas_porosity_figure(compute()))
 
 
 def hot_tear_overview_figure():
     """The hot-tear figure — the banked segregation-amplified Mn:S demo arrays."""
     from steel.demo_hot_tear import compute
     from steel.plots import hot_tear_figure
-    return hot_tear_figure(compute())
+    return _release(hot_tear_figure(compute()))
 
 
 def peritectic_overview_figure():
     """The peritectic figure — the banked non-monotonic-carbon / Wolf-FP / lever-rule demo arrays."""
     from steel.demo_peritectic import compute
     from steel.plots import peritectic_figure
-    return peritectic_figure(compute())
+    return _release(peritectic_figure(compute()))
 
 
 def sulfide_morphology_overview_figure():
     """The sulfide-morphology figure — the banked signed-trade-off (shape decides) demo arrays."""
     from steel.demo_sulfide_morphology import compute
     from steel.plots import sulfide_morphology_figure
-    return sulfide_morphology_figure(compute())
+    return _release(sulfide_morphology_figure(compute()))
 
 
 def wootz_overview_figure():
     """The wootz figure — the banked trace-V / three-gate / signed-Scheil demo arrays."""
     from steel.demo_wootz import compute
     from steel.plots import wootz_figure
-    return wootz_figure(compute())
+    return _release(wootz_figure(compute()))
 
 
 # --------------------------------------------------------------------------- #
@@ -650,6 +657,27 @@ def main() -> None:
 
     viz_hint = "Install the figures: `pip install -e .[viz,app]`"
 
+    # ---- caching: Streamlit re-executes this whole function on every widget change; un-cached,
+    # each slider move re-ran every section's demo pipeline AND rebuilt every figure (measured
+    # ~7 s per move). Memoized (same object handed back, no pickling — results are immutable),
+    # a move costs only the readout of the section whose knob moved. The builders `_release`
+    # their figures so the cache, not pyplot's registry, owns them; `show` renders each once.
+    memo_fig = st.cache_resource(show_spinner=False, max_entries=128)
+    impurity_window_overview_figure_c = memo_fig(impurity_window_overview_figure)
+    temper_embrittlement_overview_figure_c = memo_fig(temper_embrittlement_overview_figure)
+    tme_overview_figure_c = memo_fig(tme_overview_figure)
+    hydrogen_flaking_overview_figure_c = memo_fig(hydrogen_flaking_overview_figure)
+    gas_porosity_overview_figure_c = memo_fig(gas_porosity_overview_figure)
+    hot_tear_overview_figure_c = memo_fig(hot_tear_overview_figure)
+    peritectic_overview_figure_c = memo_fig(peritectic_overview_figure)
+    sulfide_morphology_overview_figure_c = memo_fig(sulfide_morphology_overview_figure)
+    wootz_overview_figure_c = memo_fig(wootz_overview_figure)
+
+    def show(fig):
+        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
+        from steel.plots import figure_png
+        st.image(figure_png(fig), width="stretch")
+
     # ---- Cold-short + red-short (the impurity window) ---------------------- #
     st.subheader("Phosphorus & sulfur — the impurity window (cold-short ↔ red-short)")
     i1, i2, i3 = st.columns(3)
@@ -670,7 +698,7 @@ def main() -> None:
         "cold/service end, red-short above the eutectic at the forge."
     )
     try:
-        st.pyplot(impurity_window_overview_figure())
+        show(impurity_window_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -694,7 +722,7 @@ def main() -> None:
         "names it). No strict tooth — the segregation-nose gate was run on paper and could not be pinned."
     )
     try:
-        st.pyplot(temper_embrittlement_overview_figure())
+        show(temper_embrittlement_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -716,7 +744,7 @@ def main() -> None:
         "morphology is set by the *peak* temper, so dropping back into the trough cannot restore the film."
     )
     try:
-        st.pyplot(tme_overview_figure())
+        show(tme_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -737,7 +765,7 @@ def main() -> None:
         "lattice diffusivity reproduces cited practice (a 500 mm forging → ~10 days) without tuning."
     )
     try:
-        st.pyplot(hydrogen_flaking_overview_figure())
+        show(hydrogen_flaking_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -758,7 +786,7 @@ def main() -> None:
         "the carbon decides. A full aluminium kill (the deox lever) drops the oxygen under the line and saves it."
     )
     try:
-        st.pyplot(gas_porosity_overview_figure())
+        show(gas_porosity_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -780,7 +808,7 @@ def main() -> None:
         "empirical 'castings need Mn:S ≳ 20' rule."
     )
     try:
-        st.pyplot(hot_tear_overview_figure())
+        show(hot_tear_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -803,7 +831,7 @@ def main() -> None:
         "Wolf's FP band is a cited classifier, the Fe–C lever rule the by-construction mechanism."
     )
     try:
-        st.pyplot(peritectic_overview_figure())
+        show(peritectic_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -836,7 +864,7 @@ def main() -> None:
         "plain 1045 carries too little MnS to free-machine at all: low sulfur buys toughness, not both."
     )
     try:
-        st.pyplot(sulfide_morphology_overview_figure())
+        show(sulfide_morphology_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 
@@ -867,7 +895,7 @@ def main() -> None:
         "same casting Scheil engine the centerline-defect uses, run with the opposite sign (γ-phase enrichment)."
     )
     try:
-        st.pyplot(wootz_overview_figure())
+        show(wootz_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
 

@@ -143,9 +143,9 @@ MARTEMPER_STEELS = list(aus.ATLAS_STEELS)        # ["1080", "4340"]
 MARTEMPER_T0 = 850.0
 
 # Residual stress (Phase 6f) — same anchored pair; section size + quench medium are the knobs. The
-# three-solve mechanics is the app's ONE expensive compute (~3 s at RESIDUAL_N_T), so main()
-# memoizes it in st.session_state keyed on its inputs (recomputing only when they change, not on
-# every unrelated rerun). The teeth — the surface-sign reversal and ∫σ=0 — are resolution-robust,
+# three-solve mechanics is the app's heaviest compute (~1 s at RESIDUAL_N_T), so main() memoizes it
+# (with every other section's compute + figure) in Streamlit's resource cache keyed on its inputs.
+# The teeth — the surface-sign reversal and ∫σ=0 — are resolution-robust,
 # so the coarser n_t trades figure-smoothness for responsiveness without moving the verdict.
 RESIDUAL_STEELS = list(aus.ATLAS_STEELS)
 RESIDUAL_MEDIA = ["water", "oil"]                # severe enough to yield the hot core (Biot ≳ 1)
@@ -619,6 +619,13 @@ def carburize_readout(profile, traverse) -> dict:
 # --------------------------------------------------------------------------- #
 # 2. Figure builders — thin wrappers over plots.py (matplotlib imported lazily)
 # --------------------------------------------------------------------------- #
+def _release(fig):
+    """Hand a built figure back with pyplot's registry hold dropped (see :func:`steel.plots.release_figure`)
+    — so the figure's lifetime belongs to :func:`main`'s cache, and a Streamlit rerun leaks nothing."""
+    from steel.plots import release_figure
+    return release_figure(fig)
+
+
 def mechanism_figure(outcomes: list, grade: str):
     """The Phase-1 anchor figure for one grade: cooling paths on the TTT + microstructure bars.
 
@@ -634,7 +641,7 @@ def mechanism_figure(outcomes: list, grade: str):
     results = [o.result for o in outcomes]
     hardness = [(o.HV, o.HRC) for o in outcomes]
     title = f"{grade}: one steel, four cooling rates — soft pearlite → hard martensite"
-    return four_curves_figure(cc, paths, results, hardness=hardness, title=title)
+    return _release(four_curves_figure(cc, paths, results, hardness=hardness, title=title))
 
 
 def comparison_figure(grid: list):
@@ -645,7 +652,7 @@ def comparison_figure(grid: list):
     """
     from steel.plots import sweep_comparison_figure
 
-    return sweep_comparison_figure(grid)
+    return _release(sweep_comparison_figure(grid))
 
 
 def custom_figure(outcome):
@@ -663,8 +670,8 @@ def custom_figure(outcome):
     cc = outcome.ccurve
     ttt_title = (f"your steel — the TTT slides right with alloy  "
                  f"(Mₛ {cc.Ms:.0f} °C · hardenability M {cc.tau_factor:.1f}×)")
-    return single_steel_figure(cc, outcome.path, outcome.result, ttt_title=ttt_title,
-                               schematic_title="microstructure at an oil quench")
+    return _release(single_steel_figure(cc, outcome.path, outcome.result, ttt_title=ttt_title,
+                                        schematic_title="microstructure at an oil quench"))
 
 
 def grain_overview_figure(gp, C: float, comp: dict, *, name: str = "", t_hours: float = 1.0):
@@ -679,7 +686,7 @@ def grain_overview_figure(gp, C: float, comp: dict, *, name: str = "", t_hours: 
     """
     from steel.plots import grain_interactive_figure
 
-    return grain_interactive_figure(gp, C, comp, name=name, t_hours=t_hours)
+    return _release(grain_interactive_figure(gp, C, comp, name=name, t_hours=t_hours))
 
 
 # The grain swatch uses a FIXED field of view, sized to the coarsest grain the §5 austenitize
@@ -706,7 +713,7 @@ def grain_morphology_overview_figure(gp, *, name: str = "", window_um: float | N
         coarsest = grain.ferrite_grain_size(
             grain.austenite_grain_size(GRAIN_SWATCH_AUST_T_MAX, GRAIN_SWATCH_HOLD_MAX))
         window_um = grain_swatch_window_um(coarsest, target_coarse_cells=7.0)
-    return grain_swatch_figure(gp.ferrite_um, window_um=window_um, name=name)
+    return _release(grain_swatch_figure(gp.ferrite_um, window_um=window_um, name=name))
 
 
 def austemper_overview_figure(steel: str, T_hold: float, t_hold: float):
@@ -726,7 +733,7 @@ def austemper_overview_figure(steel: str, T_hold: float, t_hold: float):
     import warnings as _warnings
     with _warnings.catch_warnings():
         _warnings.filterwarnings("ignore", message="high hold", category=UserWarning)
-        return austemper_figure(compute(steel, float(T_hold), float(t_hold)))
+        return _release(austemper_figure(compute(steel, float(T_hold), float(t_hold))))
 
 
 def unified_overview_figure():
@@ -741,7 +748,7 @@ def unified_overview_figure():
     from steel.demo_unified_kv import compute
     from steel.plots import unified_kv_figure
 
-    return unified_kv_figure(compute())
+    return _release(unified_kv_figure(compute()))
 
 
 def design_overview_figure(result):
@@ -755,7 +762,7 @@ def design_overview_figure(result):
     from steel.plots import design_figure
 
     grid = sweep.sweep_grid(list(sweep.STEELS), media=sweep.DEFAULT_MEDIA, diameter=result.diameter)
-    return design_figure(result, grid)
+    return _release(design_figure(result, grid))
 
 
 def jominy_overview_figure(curves: dict):
@@ -770,7 +777,7 @@ def jominy_overview_figure(curves: dict):
 
     references = {lbl: (np.array([p[0] for p in pts]), np.array([p[1] for p in pts]))
                  for lbl, pts in PUBLISHED.items()}
-    return jominy_hardness_figure(curves, references=references)
+    return _release(jominy_hardness_figure(curves, references=references))
 
 
 def martemper_overview_figure(dc):
@@ -781,7 +788,7 @@ def martemper_overview_figure(dc):
     """
     from steel.plots import martemper_distortion_figure
 
-    return martemper_distortion_figure(dc)
+    return _release(martemper_distortion_figure(dc))
 
 
 def residual_overview_figure(on, off, marte):
@@ -792,7 +799,7 @@ def residual_overview_figure(on, off, marte):
     """
     from steel.plots import residual_stress_figure
 
-    return residual_stress_figure(on, off, marte)
+    return _release(residual_stress_figure(on, off, marte))
 
 
 def carburize_overview_figure(profile, traverse):
@@ -803,7 +810,7 @@ def carburize_overview_figure(profile, traverse):
     """
     from steel.plots import carburize_figure
 
-    return carburize_figure(profile, traverse)
+    return _release(carburize_figure(profile, traverse))
 
 
 # --------------------------------------------------------------------------- #
@@ -857,6 +864,44 @@ def main() -> None:
 
     viz_hint = "Install the figures: `pip install -e .[viz,app]`"
 
+    # ---- caching: recompute only what a knob actually moved ------------------------------ #
+    # Streamlit re-executes this whole function on every widget change. Un-cached, each slider move
+    # re-ran every section's compute AND rebuilt every figure (~9 s per move, measured); memoized,
+    # a move costs only the section whose inputs changed. `cache_resource` hands back the same
+    # object (no pickling) — every helper result is treated as immutable, and the figure builders
+    # `_release` their figures so the cache, not pyplot's registry, owns them. Re-wrapping on each
+    # rerun is free: Streamlit keys the store on the function, not on the decorator call.
+    memo = st.cache_resource(show_spinner=False)
+    memo_fig = st.cache_resource(show_spinner=False, max_entries=128)
+    single_steel_outcomes_c = memo(single_steel_outcomes)
+    comparison_grid_c = memo(comparison_grid)
+    custom_steel_outcome_c = memo(custom_steel_outcome)
+    jominy_traverses_c = memo(jominy_traverses)
+    austemper_outcome_c = memo(austemper_outcome)
+    martemper_outcome_c = memo(martemper_outcome)
+    martemper_readout_c = memo(martemper_readout)      # its feasibility check re-marches a slab
+    residual_solves_c = st.cache_resource(
+        show_spinner="Solving the quench mechanics (three slab + plasticity solves)…")(residual_solves)
+    carburize_outcome_c = memo(carburize_outcome)
+    design_outcome_c = memo(design_outcome)
+    mechanism_figure_c = memo_fig(mechanism_figure)
+    comparison_figure_c = memo_fig(comparison_figure)
+    custom_figure_c = memo_fig(custom_figure)
+    grain_overview_figure_c = memo_fig(grain_overview_figure)
+    grain_morphology_overview_figure_c = memo_fig(grain_morphology_overview_figure)
+    austemper_overview_figure_c = memo_fig(austemper_overview_figure)
+    unified_overview_figure_c = memo_fig(unified_overview_figure)
+    design_overview_figure_c = memo_fig(design_overview_figure)
+    jominy_overview_figure_c = memo_fig(jominy_overview_figure)
+    martemper_overview_figure_c = memo_fig(martemper_overview_figure)
+    residual_overview_figure_c = memo_fig(residual_overview_figure)
+    carburize_overview_figure_c = memo_fig(carburize_overview_figure)
+
+    def show(fig):
+        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
+        from steel.plots import figure_png
+        st.image(figure_png(fig), width="stretch")
+
     # ---- section 1: one grade, the mechanism + the hardness readout -------- #
     st.subheader(f"{grade}: same steel, four fates")
     one = evaluate_one(grade, medium, diameter)
@@ -878,9 +923,9 @@ def main() -> None:
             "Phase-2 spatial solve. The hardness shown is the 0-D estimate, flagged not trusted."
         )
 
-    outcomes = single_steel_outcomes(grade, diameter)
+    outcomes = single_steel_outcomes_c(grade, diameter)
     try:
-        st.pyplot(mechanism_figure(outcomes, grade))
+        show(mechanism_figure_c(outcomes, grade))
     except ImportError:
         st.info(viz_hint)
 
@@ -913,9 +958,9 @@ def main() -> None:
         "the middle** — read the alloy-hardenability trend at an intermediate quench (oil)."
     )
     if compare:
-        grid = comparison_grid(compare, diameter)
+        grid = comparison_grid_c(compare, diameter)
         try:
-            st.pyplot(comparison_figure(grid))
+            show(comparison_figure_c(grid))
         except ImportError:
             st.info(viz_hint)
     else:
@@ -939,7 +984,7 @@ def main() -> None:
     Ni = bc[4].slider("Ni %", 0.00, 2.00, 0.00, 0.05)
     for w in composition_warnings(C, Mn, Cr, Mo, Ni):
         st.warning(w)
-    custom = custom_steel_outcome(C, Mn, Cr, Mo, Ni)
+    custom = custom_steel_outcome_c(C, Mn, Cr, Mo, Ni)
     cr = custom_readout(custom)
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Mₛ (martensite start)", cr["Ms"])
@@ -953,7 +998,7 @@ def main() -> None:
         "8620 ≈ C0.20/Mn0.80/Ni0.55/Cr0.50/Mo0.20."
     )
     try:
-        st.pyplot(custom_figure(custom))
+        show(custom_figure_c(custom))
     except ImportError:
         st.info(viz_hint)
 
@@ -995,7 +1040,7 @@ def main() -> None:
         "gap open. The figure carries published Callister/ASM overlays; the 1045 knee sits a few mm "
         "deep — the documented A₁/A₃ kinetics simplification."
     )
-    j_curves = jominy_traverses()
+    j_curves = jominy_traverses_c()
     j_mm = st.select_slider("Read depth from the quenched end (mm)", options=JOMINY_READ_MM,
                             value=JOMINY_READ_MM[min(4, len(JOMINY_READ_MM) - 1)], key="jominy_mm")
     jr = jominy_readout_at(j_curves, j_mm)
@@ -1007,7 +1052,7 @@ def main() -> None:
         col.metric(label, vals["HRC"])
         col.caption(f"{vals['HV']} · {vals['martensite']} martensite")
     try:
-        st.pyplot(jominy_overview_figure(j_curves))
+        show(jominy_overview_figure_c(j_curves))
     except ImportError:
         st.info(viz_hint)
 
@@ -1073,7 +1118,7 @@ def main() -> None:
         "grain-growth holdout (ADR 0002: a figure is reach, never proof)."
     )
     try:
-        st.pyplot(grain_overview_figure(gp, gC, {"Mn": gMn, "Si": gSi},
+        show(grain_overview_figure_c(gp, gC, {"Mn": gMn, "Si": gSi},
                                         name="your steel", t_hours=aust_t))
     except ImportError:
         st.info(viz_hint)
@@ -1087,7 +1132,7 @@ def main() -> None:
     swatch_col, _swatch_spacer = st.columns([3, 2])
     try:
         with swatch_col:
-            st.pyplot(grain_morphology_overview_figure(gp, name="your steel"))
+            show(grain_morphology_overview_figure_c(gp, name="your steel"))
     except ImportError:
         st.info(viz_hint)
 
@@ -1138,7 +1183,7 @@ def main() -> None:
                        key="austemper_T")
     a_t = ac[2].select_slider("Hold time (s)", options=AUSTEMPER_HOLD_OPTIONS, value=600,
                               key="austemper_t")
-    a_out = austemper_outcome(a_steel, a_T, a_t)
+    a_out = austemper_outcome_c(a_steel, a_T, a_t)
     ar = austemper_readout(a_out)
     a1, a2, a3, a4 = st.columns(4)
     a1.metric("Bainite", ar["bainite"])
@@ -1159,7 +1204,7 @@ def main() -> None:
         "load-bearing (under-ranks alloyed bainite — named)."
     )
     try:
-        st.pyplot(austemper_overview_figure(a_steel, a_T, a_t))
+        show(austemper_overview_figure_c(a_steel, a_T, a_t))
     except ImportError:
         st.info(viz_hint)
 
@@ -1207,7 +1252,7 @@ def main() -> None:
             "here is an isothermal **hold** — which is exactly why austempering (above) exists."
         )
     try:
-        st.pyplot(unified_overview_figure())
+        show(unified_overview_figure_c())
     except ImportError:
         st.info(viz_hint)
     st.caption(
@@ -1231,8 +1276,8 @@ def main() -> None:
     mc = st.columns(2)
     m_steel = mc[0].selectbox("Anchored steel", MARTEMPER_STEELS, index=0, key="martemper_steel")
     m_mm = mc[1].slider("Plate thickness (mm)", 5, 60, 20, 5, key="martemper_mm")
-    m_dc = martemper_outcome(m_steel, m_mm)
-    mr = martemper_readout(m_steel, m_dc)
+    m_dc = martemper_outcome_c(m_steel, m_mm)
+    mr = martemper_readout_c(m_steel, m_dc)
     mm1, mm2, mm3 = st.columns(3)
     mm1.metric("Martemper hardness", mr["HV"])
     mm1.caption(f"{mr['HRC']} · = direct quench {mr['quench_HV']} / {mr['quench_HRC']} (equivalence)")
@@ -1248,7 +1293,7 @@ def main() -> None:
             "edge: try a thinner section, or the more hardenable steel."
         )
     try:
-        st.pyplot(martemper_overview_figure(m_dc))
+        show(martemper_overview_figure_c(m_dc))
     except ImportError:
         st.info(viz_hint)
     st.caption(
@@ -1276,14 +1321,9 @@ def main() -> None:
                               key="residual_steel")
     r_mm = rc[1].slider("Plate thickness (mm)", 10, 80, 50, 5, key="residual_mm")
     r_medium = rc[2].selectbox("Quench medium", RESIDUAL_MEDIA, index=0, key="residual_medium")
-    # The app's one expensive compute (three slab + plasticity solves, ~3 s). Memoize on its own
-    # inputs in session_state so it recomputes only when these change — not on every unrelated rerun.
-    r_key = (r_steel, r_mm, r_medium)
-    if st.session_state.get("_residual_key") != r_key:
-        with st.spinner("Solving the quench mechanics (three slab + plasticity solves)…"):
-            st.session_state["_residual_val"] = residual_solves(r_steel, r_mm, r_medium)
-        st.session_state["_residual_key"] = r_key
-    r_on, r_off, r_marte = st.session_state["_residual_val"]
+    # The app's heaviest compute (three slab + plasticity solves) — memoized like the rest, with a
+    # spinner that shows only on a cache miss.
+    r_on, r_off, r_marte = residual_solves_c(r_steel, r_mm, r_medium)
     rr = residual_readout(r_on, r_off, r_marte)
     rm1, rm2, rm3 = st.columns(3)
     rm1.metric("Surface — thermal only", rr["surface_off"])
@@ -1305,7 +1345,7 @@ def main() -> None:
             "Try water, or a thicker section."
         )
     try:
-        st.pyplot(residual_overview_figure(r_on, r_off, r_marte))
+        show(residual_overview_figure_c(r_on, r_off, r_marte))
     except ImportError:
         st.info(viz_hint)
     st.caption(
@@ -1330,7 +1370,7 @@ def main() -> None:
     c_hrs = cc[1].slider("Carburize time (h)", 2, 16, 8, 1, key="carb_hrs")
     c_T = cc[2].slider("Temperature (°C)", 880, 960, 925, 5, key="carb_T")
     c_medium = cc[3].selectbox("Quench", CARBURIZE_MEDIA, index=0, key="carb_medium")
-    c_profile, c_traverse = carburize_outcome(c_pot, c_hrs, c_T, c_medium)
+    c_profile, c_traverse = carburize_outcome_c(c_pot, c_hrs, c_T, c_medium)
     cbr = carburize_readout(c_profile, c_traverse)
     cm1, cm2, cm3, cm4 = st.columns(4)
     cm1.metric("Case depth (to 50 HRC)", cbr["case_depth_HRC"])
@@ -1342,7 +1382,7 @@ def main() -> None:
     cm4.metric("Surface retained γ", cbr["retained_surface"])
     cm4.caption("the real heavy-case effect")
     try:
-        st.pyplot(carburize_overview_figure(c_profile, c_traverse))
+        show(carburize_overview_figure_c(c_profile, c_traverse))
     except ImportError:
         st.info(viz_hint)
     st.caption(
@@ -1365,7 +1405,7 @@ def main() -> None:
     d_hrc = dc[0].slider("Target hardness (HRC)", 25, 60, 45, 1, key="design_hrc")
     d_tol = dc[1].slider("Tolerance (± HRC)", 1, 4, 2, 1, key="design_tol")
     d_mm = dc[2].slider("Section size (mm)", 5, 60, 10, 5, key="design_mm")
-    d_res = design_outcome(d_hrc, d_tol, d_mm, t_hours=1.0)
+    d_res = design_outcome_c(d_hrc, d_tol, d_mm, t_hours=1.0)
     dr = design_readout(d_res, d_hrc, d_tol)
     if not dr["feasible"]:
         st.warning(
@@ -1388,7 +1428,7 @@ def main() -> None:
         "0-D section value, *not* a radial profile (that is the Jominy / critical-diameter view)."
     )
     try:
-        st.pyplot(design_overview_figure(d_res))
+        show(design_overview_figure_c(d_res))
     except ImportError:
         st.info(viz_hint)
 

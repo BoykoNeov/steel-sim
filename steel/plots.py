@@ -4468,3 +4468,43 @@ def _identifiability_fix_rows(w):
     if w.term_under_test == "log a_O":
         return idf.ls_matched_po2_rows()
     return idf.bainite_single_alloy_rows()
+
+
+# --------------------------------------------------------------------------- #
+# Display helpers for the interactive surfaces (the Streamlit apps)
+# --------------------------------------------------------------------------- #
+def release_figure(fig: "plt.Figure") -> "plt.Figure":
+    """Drop pyplot's global-registry hold on a built figure and hand it back, still renderable.
+
+    ``plt.subplots`` registers every figure in matplotlib's figure table until ``plt.close`` — and a
+    Streamlit script re-runs on *every* widget change, so an app that builds a figure per section
+    leaks one per section per slider move (the "More than 20 figures" warning, unbounded memory). A
+    closed figure keeps its Agg canvas, so ``savefig`` / :func:`figure_png` still work; the *caller*
+    (a cache, a variable) now owns its lifetime instead of the registry.
+    """
+    plt.close(fig)
+    return fig
+
+
+def figure_png(fig: "plt.Figure", dpi: int = 144, max_width_px: int = 1460) -> bytes:
+    """The figure rendered to PNG bytes **once** — cached on the figure object itself.
+
+    Rendering is the expensive half of showing a figure (~0.5 s per figure for the busy multi-panel
+    ones — ``st.pyplot`` re-draws at 200 dpi on every rerun, twice: once to size the tight bbox). The
+    apps memoize the *built* figures across reruns, so stashing the rendered bytes on that same cached
+    object makes a rerun a pure re-display. Safe to call repeatedly; only the first call draws.
+
+    ``dpi`` is a cap: the effective dpi is lowered so the nominal figure width fits ``max_width_px``,
+    which defaults to Streamlit's maximum content width (1460 px) — it *downsizes and re-encodes* any
+    wider image on every rerun (bilinear, ~50 ms each), so pixels beyond that are pure cost. A tight
+    bbox only ever trims, so the rendered width lands at or under the cap.
+    """
+    dpi_eff = int(min(dpi, max_width_px / max(fig.get_figwidth(), 1e-6)))
+    png = getattr(fig, "_steel_png_cache", None)
+    if png is None or png[0] != dpi_eff:
+        import io
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=dpi_eff, bbox_inches="tight")
+        png = (dpi_eff, buf.getvalue())
+        fig._steel_png_cache = png
+    return png[1]

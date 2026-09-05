@@ -260,13 +260,21 @@ early and by choice — this amendment records that honestly rather than back-fi
     appended to the serial tail) is negligible against the ~30 s+ CALPHAD tail it shares.
 - `test_ideal_diameter.py` keeps its **own** group (`"ideal_diameter"`) for module-scoped
   fixture reuse (a shared Jominy solve) — it is fast-lane, not part of the slow tail.
+  *(2026-09-05)* `test_solidification.py` and `test_demo_solidification.py` gained the same
+  treatment: without a group, their ~10 s module-scoped chill-slab fixture was rebuilt on every
+  worker that drew one of their tests (three builds, measured) — the general rule is **any module
+  with an expensive module-scoped fixture gets its own `xdist_group`**.
 
 **The honest cost/benefit:**
 
 - The fast-lane gain is real but **modest** for a sub-15 s lane — ~13 s → ~6 s (≈2.3×), with
   xdist worker startup eating part of it. This is *not* the win the 30 s trigger was waiting
   for; it was enabled because the user asked, with the slow-tail serialisation as the durable
-  benefit.
+  benefit. *(2026-09-05 note: the lane has since grown to ~1270 tests; it measured ~80 s on 8
+  workers before the residual-stress solver's bisection was replaced by an exact breakpoint
+  solve and the solidification fixtures were grouped, ~22 s after — so the trigger has long
+  since fired in hindsight, and the durable lesson is that the lane's wall time is set by its
+  few heaviest tests, not its count: profile the `--durations` tail before adding workers.)*
 - **`pytest-xdist` is now a hard requirement to run the suite** (not an optional feature stack).
   Because `-n auto` lives in `addopts`, a bare `pytest` without xdist errors on the unrecognised
   `-n` rather than degrading to serial. A conditional approach was tried first and **rejected**:

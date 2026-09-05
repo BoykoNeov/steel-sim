@@ -49,8 +49,8 @@ single condition **∫σ dx = 0** (zero net in-plane force). The elastic law for
 
 and von Mises yield for equibiaxial stress is simply ``|σ| ≤ σ_Y(T)``. Each time step is a standard
 return-map: form the elastic-trial stress, clip it to ``±σ_Y`` (the excess becoming plastic strain),
-and solve ``∫σ dx = 0`` for ``ε*`` (the clipped stress is monotone in ``ε*`` ⇒ a bisection). The residual
-field is the stress at the final uniform-temperature state — non-zero because the **plastic strain** left
+and solve ``∫σ dx = 0`` for ``ε*`` (the clipped stress is monotone and piecewise-linear in ``ε*`` ⇒ an
+exact breakpoint solve). The residual field is the stress at the final uniform-temperature state — non-zero because the **plastic strain** left
 behind is non-uniform, and self-equilibrated (``∫σ dx = 0``) by construction (the free conservation leg).
 
 Cited vs representative (the discipline — no number fitted to a stress measurement)
@@ -208,28 +208,45 @@ def transformation_dilatation(C: float) -> float:
 # 3. The incremental elastic–perfectly-plastic membrane solve
 # --------------------------------------------------------------------------- #
 def _solve_membrane_strain(
-    M: np.ndarray, a: np.ndarray, sigma_Y: np.ndarray, n_iter: int = 80
+    M: np.ndarray, a: np.ndarray, sigma_Y: np.ndarray, n_polish: int = 2
 ) -> tuple[np.ndarray, float]:
     """Find the membrane strain ``ε*`` enforcing ``mean(σ) = 0`` for clipped trial stress, and return ``σ``.
 
     Per cell the elastic-trial stress is ``σ_trial = M·(ε* − a)`` with ``a = ε_free + ε_pl`` (the part of
     the total strain already spent on eigenstrain + accumulated plastic strain), and the actual stress is
-    the von-Mises clip ``σ = clip(σ_trial, ±σ_Y)``. ``mean(σ)`` is monotone non-decreasing in ``ε*`` and
-    spans ``[−mean(σ_Y), +mean(σ_Y)]``, so the equilibrium root is found by bisection. Uniform cells make
-    ``∫σ dx = 0`` equivalent to ``mean(σ) = 0``. Returns ``(σ, ε*)``.
+    the von-Mises clip ``σ = clip(σ_trial, ±σ_Y)``. Uniform cells make ``∫σ dx = 0`` equivalent to
+    ``Σσ = 0``. Returns ``(σ, ε*)``.
+
+    ``g(ε*) = Σσ`` is continuous, non-decreasing and **piecewise-linear**: cell ``j`` sits at ``−σ_Y,j``
+    below ``a_j − σ_Y,j/M_j``, at ``+σ_Y,j`` above ``a_j + σ_Y,j/M_j``, and contributes slope ``M_j`` in
+    between. So the root is found *exactly* — sort the ``2n`` breakpoints, accumulate the slope across
+    them, evaluate ``g`` at every breakpoint by cumulative sum, locate the segment where it crosses zero,
+    and solve that segment's line. Two Newton steps on the unclipped cells then polish the cumulative-sum
+    round-off to machine precision. This replaces the original 80-iteration bisection (identical result to
+    ~1e-16 relative — checked cell-by-cell against it — at ~10× less time per step, which is the whole
+    cost of the 8000-step march).
     """
-    # Bracket: the all-compressive and all-tensile extremes plus a margin guarantee a sign change.
-    span = float(np.max(sigma_Y) / np.min(M)) if np.min(M) > 0 else 1.0
-    lo = float(np.min(a)) - span - 1.0
-    hi = float(np.max(a)) + span + 1.0
-    for _ in range(n_iter):
-        mid = 0.5 * (lo + hi)
-        sigma = np.clip(M * (mid - a), -sigma_Y, sigma_Y)
-        if sigma.mean() > 0.0:
-            hi = mid
-        else:
-            lo = mid
-    eps_star = 0.5 * (lo + hi)
+    half = sigma_Y / M
+    b = np.concatenate((a - half, a + half))            # breakpoints: leave the −σ_Y clip / enter the +σ_Y clip
+    ds = np.concatenate((M, -M))                        # slope change of g at each breakpoint
+    order = np.argsort(b, kind="stable")
+    b = b[order]
+    S = np.cumsum(ds[order])                            # slope of g on (b[i], b[i+1])
+    g = np.empty_like(b)
+    g[0] = -sigma_Y.sum()                               # every cell at its compressive clip
+    g[1:] = g[0] + np.cumsum(S[:-1] * np.diff(b))
+    k = int(np.searchsorted(g, 0.0))                    # first breakpoint with g ≥ 0 (g[-1] = +Σσ_Y > 0)
+    if k == 0:
+        eps_star = float(b[0])
+    else:
+        slope = S[k - 1]
+        eps_star = float(b[k - 1] - g[k - 1] / slope) if slope > 0.0 else float(b[k - 1])
+    for _ in range(n_polish):                           # Newton on the exact g: removes cumsum round-off
+        trial = M * (eps_star - a)
+        slope = float(M[np.abs(trial) < sigma_Y].sum())
+        if slope <= 0.0:
+            break
+        eps_star -= float(np.clip(trial, -sigma_Y, sigma_Y).sum()) / slope
     sigma = np.clip(M * (eps_star - a), -sigma_Y, sigma_Y)
     return sigma, eps_star
 
@@ -362,19 +379,23 @@ def quench_residual_stress(
 
     eps_free = ALPHA_THERMAL * (T - T_REF_STRAIN) + eps_tr * f_M
 
+    # The temperature-only material fields are computed once over the whole (n_t, n_cells) history —
+    # only the plastic strain couples the steps, so the march below carries just the return-map.
+    M_field = youngs_modulus(T) / (1.0 - POISSON)          # equibiaxial stiffness E/(1−ν)
+    if phase_split_yield:
+        # Phase-dependent yield base: soft austenite (generates the mismatch) → hard martensite (holds
+        # the tension), blended by the local martensite fraction, then softened by the cited k_y(T).
+        base = SIGMA_Y_REF_20C * (1.0 - f_M) + SIGMA_Y_MARTENSITE_20C * f_M
+        sigma_Y_field = base * np.interp(T, _EC3_T, _EC3_KY)
+    else:
+        sigma_Y_field = yield_strength(T)
+
     eps_pl = np.zeros(T.shape[1])
     sigma_history = np.empty_like(T)
     sigma_history[0] = 0.0                       # uniform T0, no transformation, no plastic strain → σ=0
     for i in range(1, n_steps):
-        Ti = T[i]
-        M = youngs_modulus(Ti) / (1.0 - POISSON)         # equibiaxial stiffness E/(1−ν)
-        if phase_split_yield:
-            # Phase-dependent yield base: soft austenite (generates the mismatch) → hard martensite (holds
-            # the tension), blended by the local martensite fraction, then softened by the cited k_y(T).
-            base = SIGMA_Y_REF_20C * (1.0 - f_M[i]) + SIGMA_Y_MARTENSITE_20C * f_M[i]
-            sigma_Y = base * np.interp(Ti, _EC3_T, _EC3_KY)
-        else:
-            sigma_Y = yield_strength(Ti)
+        M = M_field[i]
+        sigma_Y = sigma_Y_field[i]
         a = eps_free[i] + eps_pl                          # strain already spent (eigen + plastic)
         # Return-map: solve ε* for equilibrium with the clipped (yield-capped) stress, then read the
         # plastic increment as the clipped overflow. On elastic cells σ_trial = σ ⇒ no plastic increment;

@@ -59,7 +59,7 @@ below — a map of every demo, notebook section, and app view, with a suggested 
 **Run the tests** (the tiered gate — [ADR 0003](docs/decisions/0003-test-execution-policy.md)):
 
 ```powershell
-./run_tests.ps1 -m "not slow"     # routine fast lane — 1274 tests
+./run_tests.ps1 -m "not slow"     # routine fast lane — 1273 tests, ~22 s on 8 workers
 ./run_tests.ps1                   # full suite — 1292 tests (adds slow live-CALPHAD, notebook + kinetics checks)
 ./run_tests.ps1 -n0               # force serial (the default is `-n auto`, parallel)
 ```
@@ -70,9 +70,11 @@ a clean single-test traceback). `conftest.py` caps the worker count at **half th
 cores** (the slow tail is internally threaded, so one-worker-per-core oversubscribes).
 `--dist loadgroup` keeps the whole slow tail (every live-CALPHAD test + the notebook kernel)
 on **one** worker (`xdist_group("heavy")`) so solvers build once and no two heavy tests run at
-once — see the [ADR 0003 xdist amendment](docs/decisions/0003-test-execution-policy.md).
+once — see the [ADR 0003 xdist amendment](docs/decisions/0003-test-execution-policy.md). The
+same trick pins each module with an expensive module-scoped fixture (the solidification solves,
+the shared Jominy traverse) to one worker, so the fixture is built once rather than per worker.
 
-The suite is **1114 tests**, all green (2 env-skips). The **live-CALPHAD** cross-checks need the
+The suite is **1292 tests**, all green (env-skips aside). The **live-CALPHAD** cross-checks need the
 `[calphad]` extra (pycalphad) and otherwise skip — they run in CI on Python 3.12, where
 `pip install -e .[calphad]` resolves cleanly (on 3.14 see the `[calphad]` note in
 `pyproject.toml`). The frozen-table Phase-4 validation runs pycalphad-free. Optional stacks
