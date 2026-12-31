@@ -22,7 +22,7 @@ def test_demo_pipeline_opens_the_4340_bay():
     # The bay: 4340's pearlite (and ferrite) nose sits far later than its bainite nose — the cited
     # PC≫BC differential, the time gap a cooling path threads into bainite.
     assert b.has_ferrite                                   # 4340 is hypoeutectoid
-    assert b.pearlite_nose[1] > 50.0 * b.bainite_nose[1]   # the bay separation (~×125 measured)
+    assert b.pearlite_nose[1] > 50.0 * b.bainite_nose[1]   # the bay separation (~×56 measured)
     assert b.ferrite_nose[1] > 5.0 * b.bainite_nose[1]
     # Each start curve only exists below its ceiling (nan above).
     assert np.all(np.isnan(b.bainite_tau[b.temps >= b.Bs]))
@@ -33,7 +33,11 @@ def test_demo_pipeline_opens_the_4340_bay():
 def test_demo_ladder_is_martensite_bainite_ferrite():
     d = compute()
     doms = [p.dominant for p in d.paths]
-    assert doms == ["martensite", "bainite", "ferrite"]    # fast / intermediate / slow
+    assert doms[:2] == ["martensite", "bainite"]           # fast / intermediate
+    # Slow: the equilibrium ferrite + pearlite structure (the lever rule makes them near-equal at 0.42 %C).
+    slow = d.paths[2].fractions
+    assert slow["ferrite"] + slow["pearlite"] > 0.9
+    assert slow["martensite"] < 0.01
     # The bay path is genuinely bainite-dominant; the fast path outran every nose.
     bay_path = d.paths[1]
     assert bay_path.dominant == "bainite" and bay_path.fractions["bainite"] > 0.5
@@ -46,7 +50,7 @@ def test_demo_1080_opens_no_bay():
     d = compute()
     nb = d.nobay
     assert not nb.has_ferrite                              # eutectoid: no proeutectoid ferrite
-    # Pearlite and bainite noses nearly coincide — no bay (within a small factor, vs 4340's ×125).
+    # Pearlite and bainite noses nearly coincide — no bay (within a small factor, vs 4340's ×56).
     ratio = nb.pearlite_nose[1] / nb.bainite_nose[1]
     assert 0.2 < ratio < 5.0
 

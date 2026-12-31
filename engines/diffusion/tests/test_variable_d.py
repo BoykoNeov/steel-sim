@@ -8,7 +8,7 @@ it is exactly steel's mass mode when carbon diffuses *during* cooling (Phase 1c)
 """
 import numpy as np
 
-from engines.diffusion import Diffusion1D, uniform_grid, Dirichlet, Neumann
+from engines.diffusion import Diffusion1D, grid_from_edges, uniform_grid, Dirichlet, Neumann
 
 
 def test_callable_D_constant_equals_scalar():
@@ -69,3 +69,26 @@ def test_array_D_two_layer_steady_state_uses_harmonic_mean():
     j_series = (uL - uR) / (0.5 / D1 + 0.5 / D2)
     assert np.isclose(j_left, j_right, rtol=1e-9, atol=1e-9)
     assert np.isclose(j_left, j_series, rtol=1e-9, atol=1e-9)
+
+
+def test_array_D_two_layer_steady_state_is_exact_on_a_nonuniform_grid():
+    # The same two-layer medium, but the cells change width exactly where D jumps — the
+    # natural way to mesh a thin layer. The half-cells either side of the interface are
+    # then *unequal* resistances in series, so only the distance-weighted harmonic mean
+    # (ADR 0012) keeps the profile exact; the plain mean misplaces the interface value.
+    edges = np.concatenate((np.linspace(0.0, 0.5, 6), np.linspace(0.5, 1.0, 81)[1:]))
+    g = grid_from_edges(edges)
+    x = g.centers
+    D1, D2, uL, uR = 10.0, 1.0, 1.0, 0.0
+    solver = Diffusion1D(g, np.where(x < 0.5, D1, D2), Dirichlet(uL), Dirichlet(uR))
+    u = solver.solve(np.full(g.n, 0.5), t_end=10.0, dt=0.02)
+
+    u_star = (D1 * uL + D2 * uR) / (D1 + D2)
+    analytic = np.where(
+        x < 0.5,
+        uL + (u_star - uL) * (x / 0.5),
+        u_star + (uR - u_star) * ((x - 0.5) / 0.5),
+    )
+    assert np.max(np.abs(u - analytic)) < 1e-9
+    j_series = (uL - uR) / (0.5 / D1 + 0.5 / D2)
+    assert np.isclose(solver.flux(u, "left"), j_series, rtol=1e-9)

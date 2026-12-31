@@ -227,3 +227,15 @@ def test_cast_billet_onto_changes_nothing_but_the_nominal_trail():
     assert onto.centerline_heat == bare.centerline_heat            # the segregation read is untouched
     for f in ("steel", "fs_centerline", "phase", "modulus", "solidification_time", "liquidus"):
         assert getattr(onto, f) == getattr(bare, f)
+
+
+def test_centerline_heat_keeps_its_tramp_phosphorus_and_sulfur():
+    # The centerline is the *dirtiest* metal in the section — it must never read as P/S-free. (P and S are
+    # carried at nominal, a lower bound; their own segregation is a named ceiling.)
+    s = Steel(C=0.40, Mn=0.8, Cr=1.0, Mo=0.2, P=0.030, S=0.025, name="tramp-bearing")
+    section = cast_billet(s)
+    assert section.centerline_heat.composition.P == s.P
+    assert section.centerline_heat.composition.S == s.S
+    # The tramps depress the liquidus too (Won & Thomas slopes 34.4 / 38.0 °C per wt%).
+    clean = cast_billet(Steel(C=0.40, Mn=0.8, Cr=1.0, Mo=0.2, name="clean"))
+    assert clean.liquidus - section.liquidus == pytest.approx(34.4 * 0.030 + 38.0 * 0.025)

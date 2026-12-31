@@ -144,11 +144,28 @@ def test_modulus_and_yield_soften_with_temperature():
     assert res.yield_strength(20.0) == pytest.approx(res.SIGMA_Y_REF_20C)
 
 
+def test_martensite_tetragonality_is_the_measured_one():
+    """``c/a ≈ 1 + 0.045·%C`` — the classic Fe–C martensite tetragonality (an independent check on the slopes)."""
+    for c in (0.4, 0.8, 1.2):
+        ratio = (res._C_MART_0 + res._C_MART_C * c) / (res._A_MART_0 + res._A_MART_C * c)
+        assert ratio == pytest.approx(1.0 + 0.045 * c, abs=2e-3)
+
+
+def test_high_carbon_plate_also_ends_in_surface_tension():
+    """1080 is the *classic* quench-cracking steel: its direct water quench must not read as near-stress-free."""
+    f = res.quench_residual_stress("1080", HALF_THICKNESS, route="direct", transform=True,
+                                   h_quench=H_QUENCH, n_cells=N_CELLS, n_t=N_T)
+    assert f.surface_MPa > 100.0
+
+
 def test_transformation_dilatation_is_positive_and_falls_with_carbon():
-    """γ→martensite expands (``ε_tr > 0``) and the dilatation decreases with carbon — ~1 % linear."""
+    """γ→martensite expands (``ε_tr > 0``) and the dilatation decreases (gently) with carbon — ~1.5 % linear."""
     e0, e4, e8 = (res.transformation_dilatation(c) for c in (0.0, 0.4, 0.8))
     assert e0 > e4 > e8 > 0.0
-    assert 0.005 < e4 < 0.02                          # ~1.3 % for 4340-carbon
+    assert 0.013 < e4 < 0.017                         # ~1.5 % for 4340-carbon
+    # The handbook line ΔV/V ≈ 4.64 − 0.53·C (%) — a unit slip in the c-axis slope would miss it by ×2.
+    for c in (0.2, 0.4, 0.8, 1.0):
+        assert 100.0 * res.volume_change_gamma_to_martensite(c) == pytest.approx(4.64 - 0.53 * c, abs=0.35)
     # Linear strain is one third of the volume change, by construction.
     assert res.transformation_dilatation(0.4) == pytest.approx(
         res.volume_change_gamma_to_martensite(0.4) / 3.0

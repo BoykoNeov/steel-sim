@@ -1,5 +1,8 @@
 # B1 — Fracture-side coupling (the inclusion as quench-crack initiator)
 
+> **Corrected 2026-12-31.** Some numbers below predate the science review: see
+> [`science-corrections-2026-12.md`](../memory/science-corrections-2026-12.md) for before → after.
+
 > **Status: as-built plan (2026-06-20).** The one genuine *new-physics* thread on the
 > `next-directions.md` menu (B1). It couples the two axes the repo already carries —
 > the **residual-stress field** (§18, `residual.py`, consumed as code) and a

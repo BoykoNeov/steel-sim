@@ -2,7 +2,7 @@
 
 The probe (2026-06-10, banked in the plan §13) burned the phase's risk down before the build:
 per-steel anchoring of the 6b :class:`BainiteReaction` against the US Steel 1951 atlas PASSES
-(~×1.3 — the ΔT¹·Arrhenius temperature shape is genuinely predictive in the austempering band),
+(~×1.3 — the ΔT²·Arrhenius temperature shape is genuinely predictive in the austempering band),
 cross-composition FAILS ×14–35 wrong-signed (cited ``BC`` says 4340 faster than 1080; the atlas
 measures it slower). This suite pins all three verdict legs as the triad:
 
@@ -50,20 +50,21 @@ def test_anchored_model_recovers_the_cited_anchor_exactly():
 
 def test_anchored_scales_are_derived_from_the_cited_pieces():
     # Recompute each scale by hand from nothing but cited inputs — the Li/KV rate form
-    # K = scale·2^(0.41G)·(Bs−T)·exp(−Q/RT)/BC, the Steven–Haynes Bs, the atlas anchor point —
+    # K = scale·2^(0.29G)·(Bs−T)²·exp(−Q/RT)/BC, the Steven–Haynes Bs, the atlas anchor point —
     # and confirm the import-time derivation matches. No stored magic numbers.
     for name, s in au.ATLAS_STEELS.items():
         comp = dict(s.comp)
         Bs = steven_haynes_Bs(**{el: comp.get(el, 0.0) for el in ("C", "Mn", "Ni", "Cr", "Mo")})
         BC = bainite_BC(**{el: comp.get(el, 0.0) for el in ("C", "Mn", "Ni", "Cr", "Mo")})
         T_K = s.T_anchor + ABS_ZERO
-        K_unit = 2.0 ** (0.41 * s.G) * (Bs - s.T_anchor) * math.exp(-KV_Q / (R_CAL * T_K)) / BC
+        K_unit = 2.0 ** (0.29 * s.G) * (Bs - s.T_anchor) ** 2 * math.exp(-KV_Q / (R_CAL * T_K)) / BC
         expected = _kv_shape_integral(au.ATLAS_T50_X) / (K_unit * s.t50_anchor)
         assert au.ANCHORED_SCALES[name] == pytest.approx(expected, rel=1e-12)
-    # The probe's derived magnitudes (1080 ≈ 6.8e3, 4340 ≈ 165 on the literature base = 1),
-    # quantifying 6b's "absolute times named, not validated" — the KV base is ~10²–10⁴ slow.
-    assert au.ANCHORED_SCALES["1080"] == pytest.approx(6.8e3, rel=0.05)
-    assert au.ANCHORED_SCALES["4340"] == pytest.approx(165.0, rel=0.05)
+    # The derived magnitudes on the literature base = 1. With Li's own bainite form (ΔT², 2^0.29G) the
+    # cited 4340 rate is within ~×2.5 of the atlas UNSCALED; 1080 (far above BC's fitted carbon
+    # range) is ~×63 off. The ×26 between them is the cross-composition wall.
+    assert au.ANCHORED_SCALES["1080"] == pytest.approx(63.4, rel=0.05)
+    assert au.ANCHORED_SCALES["4340"] == pytest.approx(2.45, rel=0.05)
 
 
 def test_atlas_anchor_table_pins_the_cited_facts():
@@ -91,8 +92,8 @@ def test_recipe_stepper_agrees_with_the_separable_time():
 # --------------------------------------------------------------------------- #
 def test_1080_t50_holdout_within_25_percent():
     # Anchored at 371.1 °C ONLY, predict the 50 %-line at the two other measured temperatures:
-    # 343.3 °C → 151 s (lands ×1.06) and 396.7 °C → 38 s (×0.96). The temperature SHAPE
-    # (ΔT¹·Arrhenius) is the model's contribution; these numbers were never fit.
+    # 343.3 °C → 151 s (lands ×0.92) and 396.7 °C → 38 s (×1.12). The temperature SHAPE
+    # (ΔT²·Arrhenius) is the model's contribution; these numbers were never fit.
     s = au.ATLAS_STEELS["1080"]
     for T, measured in s.t50.items():
         if T == s.T_anchor:
@@ -113,10 +114,10 @@ def test_4340_begin_shape_holdout_within_1p35x_over_427_to_371():
         shape_meas = s.begin[T] / s.begin[T_ref]
         miss = shape_pred / shape_meas
         assert 1.0 / 1.35 < miss < 1.35
-    # The named edges, documented not claimed: toward Bs the shape drifts to ~×0.7 (still the
-    # right order), and by 343.3 °C the unmodeled near-Ms acceleration grows the miss to ~×2.3 —
-    # exactly why the claim window stops at 427→371 °C.
-    for T, lo, hi in ((482.2, 0.5, 1.0), (454.4, 0.5, 1.0), (343.3, 1.5, 3.0)):
+    # The named edges, documented not claimed: toward Bs the ΔT² curve bends back too early (×1.6 slow
+    # at 454 °C, ×4.7 only 15 °C under Bs), and by 343.3 °C the unmodeled near-Ms acceleration shows
+    # (~×1.5) — exactly why the claim window stops at 427→371 °C.
+    for T, lo, hi in ((482.2, 3.0, 6.0), (454.4, 1.35, 2.0), (343.3, 1.35, 2.0)):
         shape_pred = au.hold_time_to_fraction("4340", T, au.ATLAS_BEGIN_X) / t_ref
         shape_meas = s.begin[T] / s.begin[T_ref]
         assert lo < shape_pred / shape_meas < hi
@@ -216,12 +217,19 @@ def test_pearlite_race_police_loud_near_Bs_silent_in_the_anchored_band():
     assert 0.0 <= r_band.pearlite_shadow <= au.PEARLITE_SHADOW_WARN
 
 
+def test_4340_bainite_nose_lands_on_the_atlas_nose():
+    # Independent of the anchor (a scale cannot move a nose temperature): the atlas puts 4340's bainite
+    # nose at ~430 °C. Li's ΔT² form predicts 426 °C; a ΔT¹ form would sit ~28 °C high.
+    T_nose, _ = au.anchored_reaction("4340").nose()
+    assert T_nose == pytest.approx(430.0, abs=10.0)
+
+
 def test_everything_existing_is_byte_identical():
     # The 6b negative result stays load-bearing: anchoring uses dataclasses.replace, so the
     # module-level demonstration scale, the 540-split, and the CCurve are untouched — pathint
     # never sees the anchored reaction (the rest of the suite staying green is the broader guard).
-    assert BAINITE_KINETIC_SCALE == 10.0
-    assert bainite_reaction_for_steel(0.40, Mn=0.90, Cr=1.0, Mo=0.20).scale == 10.0
+    assert BAINITE_KINETIC_SCALE == 1.0
+    assert bainite_reaction_for_steel(0.40, Mn=0.90, Cr=1.0, Mo=0.20).scale == 1.0
     assert BS_DEFAULT == 540.0
     cc = ccurve_for_steel(0.45, Mn=0.75, Si=0.22)
     assert cc.Bs == 540.0

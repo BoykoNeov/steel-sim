@@ -169,7 +169,7 @@ def print_summary(d: UnifiedDemo) -> None:
     print("4340: the three competing C-curve noses (cited Li/KV, per-steel-anchored time base):")
     print(f"  ferrite  nose  {b.ferrite_nose[0]:5.0f} °C / {b.ferrite_nose[1]:10.4g} s   (FC, ΔT³, ceiling Ae3 = {b.Ae3:.0f})")
     print(f"  pearlite nose  {b.pearlite_nose[0]:5.0f} °C / {b.pearlite_nose[1]:10.4g} s   (PC, ΔT³, ceiling Ae1 = {b.Ae1:.0f})")
-    print(f"  bainite  nose  {b.bainite_nose[0]:5.0f} °C / {b.bainite_nose[1]:10.4g} s   (BC, ΔT¹, ceiling Bs = {b.Bs:.0f})")
+    print(f"  bainite  nose  {b.bainite_nose[0]:5.0f} °C / {b.bainite_nose[1]:10.4g} s   (BC, ΔT², ceiling Bs = {b.Bs:.0f})")
     sep = b.pearlite_nose[1] / b.bainite_nose[1]
     print(f"  → pearlite nose sits ×{sep:.0f} later than bainite's: THE BAY (cited PC≫BC differential).\n")
     print("the 4340 ladder — one steel, three cooling rates, three microstructures:")

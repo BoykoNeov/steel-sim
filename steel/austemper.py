@@ -23,20 +23,20 @@ the *beginning* line ≈ **0.1 %** transformed; the dotted line = **50 %**. The 
 **The probe's three-part verdict, which sets this module's whole shape:**
 
 1. **Per-steel anchoring PASSES (~×1.3).** One scale fit at a single cited ``(T, t₅₀)`` point
-   predicts that steel's austempering window: the ΔT¹·Arrhenius temperature *shape* of the Li/KV
-   bainite rate is genuinely predictive (1080 50 %-line ×1.06 at the holdout temperatures — the
+   predicts that steel's austempering window: the ΔT²·Arrhenius temperature *shape* of the Li/KV
+   bainite rate is genuinely predictive (1080 50 %-line ×1.12/×0.92 at the holdout temperatures — the
    Phase-6d teeth, :mod:`tests.test_austemper`).
 2. **Cross-composition FAILS ×14–35, wrong-signed.** Cited ``BC`` says 4340 is ~7× *faster* than
    1080 (the carbon coefficient 10.18 dominates); the atlas measures 4340 ~4–5× *slower*. So
    **BC is never used for absolute cross-steel times** — each steel carries its own cited anchor,
-   and the derived per-steel scales differ ×~40 (the documented negative, pinned by test).
+   and the derived per-steel scales differ ×~26 (the documented negative, pinned by test).
 3. **The 6b mechanism teeth survive, strengthened.** The atlas shows 4340's bainite retarded only
    ~4× while its pearlite is pushed ~10³× — the bay mechanism, measured. What fails is ``BC``'s
    carbon-vs-alloy *arithmetic* for absolute cross-steel times, not the Cr/Mo-weak-on-bainite story.
 
 Cited vs calibrated (the discipline, and the named step down)
 -------------------------------------------------------------
-* **CITED** — the atlas read-off table (:data:`ATLAS_STEELS`), the ΔT¹ / Q = 27 500 cal/mol rate
+* **CITED** — the atlas read-off table (:data:`ATLAS_STEELS`), the ΔT² / Q = 27 500 cal/mol rate
   shape (Li 1998, already pinned by 6b), the Steven–Haynes ``Bs``, Andrews ``Mₛ``,
   Koistinen–Marburger.
 * **CALIBRATED** — **one scale per steel**, each derived *at import* (:func:`anchored_reaction`)
@@ -54,7 +54,8 @@ Named scope edges (each is a measured probe fact, not a guess)
   line is used only as a *shape* (ratio) check; the recipe's quantitative claim is the 50 % line.
 * **Near-Mₛ acceleration is unmodeled** (1080 @ 260 °C runs ×2.9): holds close above ``Mₛ`` are
   qualitative.
-* **The model nose sits ~28 °C high** (4340: 458 °C vs ~430 °C measured).
+* **Toward ``Bs`` the ΔT² curve bends back too early** (4340's begin line runs ×1.6 slow at 454 °C and
+  ×4.7 at 482 °C, 15 °C under the Steven–Haynes ``Bs``). The nose itself lands: 426 °C vs ~430 °C measured.
 * **Bainite hardness is the carbon-only placeholder, now load-bearing** for the first time
   (:func:`~steel.properties.vickers_bainite`): fine for the plain-carbon 1080 headline
   recipe, under-ranks alloyed bainite (4340) — named, not fixed (Maynier's bainite terms still
@@ -183,7 +184,7 @@ def anchored_reaction(steel: str) -> BainiteReaction:
     return replace(bainite_reaction_for_steel(**s.comp, G=s.G), scale=ANCHORED_SCALES[steel])
 
 
-# Derived at import (the "no stored magic numbers" rule): 1080 ≈ 6.8e3, 4340 ≈ 1.7e2 — the ×~40
+# Derived at import (the "no stored magic numbers" rule): 1080 ≈ 63, 4340 ≈ 2.5 — the ×~26
 # scale gap IS the probe's cross-composition negative result, pinned by test, never bridged by BC.
 ANCHORED_SCALES = {name: _derive_scale(s) for name, s in ATLAS_STEELS.items()}
 

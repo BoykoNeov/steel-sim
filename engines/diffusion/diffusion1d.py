@@ -181,8 +181,9 @@ class Diffusion1D:
         The finite-volume grid (use :func:`uniform_grid` / :func:`grid_from_edges`).
     D : float | ndarray | callable | None
         Diffusivity. Scalar, length-N cell-centered array ``D(x)``, or a callable
-        ``D(t)`` returning either. Interior face diffusivity is the harmonic mean
-        of the two adjacent cell values (correct flux continuity for layered media).
+        ``D(t)`` returning either. Interior face diffusivity is the
+        distance-weighted harmonic mean of the two adjacent cell values (correct flux
+        continuity for layered media, on uniform and non-uniform grids alike).
         Pass ``None`` when supplying the nonlinear ``D_of_u`` instead (exactly one of
         the two is required).
     bc_left, bc_right : Dirichlet | Neumann | Robin
@@ -301,9 +302,12 @@ class Diffusion1D:
             Dc = self._D_cells(t)
 
         # Interior face transmissibilities  T_{i+1/2} = D_face / dist(centers).
-        # Harmonic-mean face diffusivity gives exact flux continuity across a
-        # discontinuity in D and reduces to D for constant D.
-        Dface = 2.0 * Dc[:-1] * Dc[1:] / (Dc[:-1] + Dc[1:])
+        # The two half-cells either side of a face are resistances in series, so the
+        # face diffusivity is the *distance-weighted* harmonic mean: exact flux
+        # continuity across a discontinuity in D, on any grid. On a uniform grid the
+        # weights are 1/2 and this is the plain harmonic mean (ADR 0012).
+        w = dx[:-1] / (dx[:-1] + dx[1:])
+        Dface = Dc[:-1] * Dc[1:] / (w * Dc[1:] + (1.0 - w) * Dc[:-1])
         T = Dface / self._dx_face  # length n-1, T[k] couples cells k and k+1
 
         sub = np.zeros(n)

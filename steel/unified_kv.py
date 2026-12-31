@@ -13,7 +13,7 @@ therefore *absent* from the continuous-cooling microstructure.
 This module opens it, by racing **three separate Li/Kirkaldy–Venugopalan reactions** —
 proeutectoid **ferrite** (:class:`~steel.kinetics.FerriteReaction`, ``FC``, ΔT³, ceiling
 Ae3), **pearlite** (:class:`~steel.kinetics.PearliteReaction`, ``PC``, ΔT³, ceiling Ae1) and
-**bainite** (:class:`~steel.kinetics.BainiteReaction`, ``BC``, ΔT¹, ceiling Bs) — as one
+**bainite** (:class:`~steel.kinetics.BainiteReaction`, ``BC``, ΔT², ceiling Bs) — as one
 **competing-reaction system** sharing a single austenite pool along a cooling path, with
 ferrite **carbon enrichment** feeding back into the martensite split. It is **opt-in and
 parallel** to the validated single-curve pipeline, which stays **byte-identical**: nothing
@@ -50,7 +50,7 @@ The per-steel time-base assembly (the honest scale split)
   with the four-curves anchor → not a free knob). 4340's deep pearlite nose is then
   **predicted** from the cited ``PC`` ratio with no 4340 tuning — the teeth.
 * **Bainite** — the **per-steel atlas-anchored** scale (:data:`~steel.austemper.ANCHORED_SCALES`,
-  1080 ≈ 6.8e3 / 4340 ≈ 165; the ×~40 gap *is* the cross-composition wall). The absolute
+  1080 ≈ 63 / 4340 ≈ 2.5; the ×~26 gap *is* the cross-composition wall). The absolute
   bainite time is by-construction-anchored (the wall), not teeth.
 
 Named scope edges (each a real limit, several inherited from austemper)
@@ -86,7 +86,7 @@ from . import austemper, fe_c
 from .kinetics import (
     CCurve, FerriteReaction, PearliteReaction, BainiteReaction,
     ferrite_reaction_for_steel, pearlite_reaction_for_steel,
-    andrews_Ms, koistinen_marburger,
+    andrews_Ms, koistinen_marburger, _kv_shape_g, _FERRITE_INCUBATION_SEED,
 )
 
 # --------------------------------------------------------------------------- #
@@ -115,7 +115,7 @@ def _derive_pearlite_scale() -> float:
     return t_unit / t_target
 
 
-# Derived at import: ≈ 0.50. The single calibrated global knob (PC's right-direction alloy
+# Derived at import: ≈ 0.78. The single calibrated global knob (PC's right-direction alloy
 # dependence makes one global scale honest, cf. 6a's ferrite — unlike bainite's wrong-signed BC).
 PEARLITE_SCALE = _derive_pearlite_scale()
 
@@ -161,7 +161,7 @@ def unified_system(steel: str) -> UnifiedSystem:
     * **pearlite** — :func:`~steel.kinetics.pearlite_reaction_for_steel` at :data:`PEARLITE_SCALE`
       (the 1080-nose-derived global scale).
     * **bainite** — :func:`~steel.austemper.anchored_reaction` (the per-steel atlas anchor — the
-      cited absolute time-base; the cross-steel wall lives in its ×~40 scale gap).
+      cited absolute time-base; the cross-steel wall lives in its ×~26 scale gap).
 
     Refuses an unanchored steel with ``ValueError`` (only the atlas steels have the cited bainite
     anchor — the named scope, the 8620/cross-comp wall).
@@ -233,22 +233,56 @@ class UnifiedResult:
         return max(self.fractions().items(), key=lambda kv: kv[1])[0]
 
 
+def _advance(reaction, U: float, T_mid: float, dt: float) -> float:
+    """One explicit-midpoint step of ``dU/dt = K(T)·g(U)`` (second order in ``dt``).
+
+    The reactions' own ``completion_step`` is forward Euler — fine for the short isothermal holds
+    it serves, but over a cooling path its lag through the incubation left the bay's bainite
+    fraction drifting several points with the grid. Same rate, same shape, same incubation seed;
+    only the quadrature differs.
+    """
+    K = reaction.rate(T_mid)
+    if K == 0.0:
+        return U
+    seed = max(U, _FERRITE_INCUBATION_SEED)
+    U_mid = min(1.0, seed + 0.5 * dt * K * _kv_shape_g(seed))
+    return min(1.0, U + dt * K * _kv_shape_g(U_mid))
+
+
+# Austenite left below this is numerically "none" — keeps the last step's hazard finite as U → 1.
+_SURVIVAL_FLOOR = 1e-12
+
+
+def _step_hazard(U: float, U_new: float) -> float:
+    """The hazard ``−ln[(1 − U′)/(1 − U)]`` one step of a site-saturation reaction applies.
+
+    ``U`` is a completion against the reaction's *original* pool, so ``(1 − U′)/(1 − U)`` is the
+    fraction of the still-untransformed austenite that survives the step. Hazards of competing
+    reactions add; the survival fractions multiply.
+    """
+    return math.log(max(1.0 - U, _SURVIVAL_FLOOR) / max(1.0 - U_new, _SURVIVAL_FLOOR))
+
+
 def transform_competing(t: np.ndarray, T: np.ndarray, system: UnifiedSystem) -> UnifiedResult:
     """Race the three KV reactions along a cooling path ``(t, T)`` — the unified-KV core (§19).
 
     At each step ``(T, dt)`` the active reactions (ceiling-permitting, above ``Mₛ``) advance their
-    own site-saturation completion ``U_r ← U_r + K_r(T)·g(U_r)·dt`` and convert a slice of the
+    own site-saturation completion ``dU_r = K_r(T)·g(U_r)·dt`` (midpoint rule) and convert a slice of the
     **shared remaining austenite** ``γ = 1 − m_f − m_p − m_b``:
 
     * **Ferrite** (``T < Ae3`` and ``m_f < f_pro``): ``dm_f = ΔU_f · f_pro`` (capped at the
       equilibrium proeutectoid fraction and the pool). It forms *first and hottest*, rejecting
       carbon into the austenite (lever-rule enrichment toward the eutectoid — captured in the
       final ``Mₛ``).
-    * **Pearlite** (``T < Ae1``) and **bainite** (``T < Bs``): each proposes ``dm_r = ΔU_r · γ``
-      from the **current** pool; if together they exceed ``γ`` they are scaled to fit (so the pool
-      never goes negative). The faster reaction at this ``T`` wins the larger slice — *that* is the
-      competition, and where alloying's ``PC ≫ BC`` retardation opens the bay (pearlite starved in
-      the bay, bainite fed).
+    * **Pearlite** (``T < Ae1``) and **bainite** (``T < Bs``): competing risks on the **current**
+      pool. A completion ``U`` is a fraction of the *original* pool (the KV shape ``g(U)`` already
+      carries impingement), so what a step does to the austenite *still there* is the survival ratio
+      ``s_r = (1 − U_r′)/(1 − U_r)``: the step consumes ``γ·(1 − s_p·s_b)``, split between the two
+      in proportion to their hazards ``−ln s_r``. Alone, a reaction then reproduces its own
+      ``U(t)`` exactly (a slow-cooled 1080 goes to ~100 % pearlite); together, the faster one at
+      this ``T`` wins the larger slice — *that* is the competition, and where alloying's ``PC ≫ BC``
+      retardation opens the bay (pearlite starved in the bay, bainite fed). (Charging ``ΔU_r·γ``
+      instead would count impingement twice and stall a lone reaction at ``1 − 1/e ≈ 63 %``.)
 
     The austenite still untransformed when the path bottoms out shears to **martensite** per
     Koistinen–Marburger at ``T_min``, using ``Mₛ`` from the **enriched** austenite carbon (more
@@ -262,7 +296,7 @@ def transform_competing(t: np.ndarray, T: np.ndarray, system: UnifiedSystem) -> 
 
     fr, pr, br = system.ferrite, system.pearlite, system.bainite
     f_pro, Ms_bulk = system.f_pro, system.Ms
-    Ae3, Ae1, Bs = fr.Ae3, pr.Ae1, br.Bs
+    Ae3 = fr.Ae3
     C0 = system.comp["C"]
 
     U_f = U_p = U_b = 0.0
@@ -274,28 +308,26 @@ def transform_competing(t: np.ndarray, T: np.ndarray, system: UnifiedSystem) -> 
     for i in range(1, t.size):
         dt = t[i] - t[i - 1]
         Ti = float(T[i])
+        T_mid = 0.5 * (float(T[i - 1]) + Ti)
         if Ti > Ms_bulk:                       # diffusional window (below Mₛ the athermal shear governs)
             # Ferrite — forms first/hottest, capped at the equilibrium proeutectoid fraction.
             gamma = 1.0 - m_f - m_p - m_b
             if Ti < Ae3 and m_f < f_pro and gamma > 0.0:
-                U_f_new = fr.completion_step(U_f, Ti, dt)
+                U_f_new = _advance(fr, U_f, T_mid, dt)
                 dm_f = min((U_f_new - U_f) * f_pro, f_pro - m_f, gamma)
                 m_f += max(0.0, dm_f)
                 U_f = U_f_new
             # Pearlite vs bainite — compete for the *current* remaining austenite pool.
             gamma = 1.0 - m_f - m_p - m_b
             if gamma > 0.0:
-                U_p_new = pr.completion_step(U_p, Ti, dt) if Ti < Ae1 else U_p
-                U_b_new = br.completion_step(U_b, Ti, dt) if Ti < Bs else U_b
-                dm_p = max(0.0, U_p_new - U_p) * gamma
-                dm_b = max(0.0, U_b_new - U_b) * gamma
-                total = dm_p + dm_b
-                if total > gamma and total > 0.0:     # clip both to the shared pool
-                    scale = gamma / total
-                    dm_p *= scale
-                    dm_b *= scale
-                m_p += dm_p
-                m_b += dm_b
+                U_p_new = _advance(pr, U_p, T_mid, dt)
+                U_b_new = _advance(br, U_b, T_mid, dt)
+                h_p, h_b = _step_hazard(U_p, U_p_new), _step_hazard(U_b, U_b_new)
+                h = h_p + h_b
+                if h > 0.0:
+                    consumed = gamma * -math.expm1(-h)
+                    m_p += consumed * h_p / h
+                    m_b += consumed * h_b / h
                 U_p, U_b = U_p_new, U_b_new
         m_ferrite[i] = m_f
         m_pearlite[i] = m_p
@@ -309,7 +341,7 @@ def transform_competing(t: np.ndarray, T: np.ndarray, system: UnifiedSystem) -> 
 
     T_min = float(np.min(T))
     f_km = koistinen_marburger(T_min, Ms_eff)        # 0 if the path never reaches the (enriched) Mₛ
-    remainder = 1.0 - m_f - m_p - m_b
+    remainder = max(0.0, 1.0 - m_f - m_p - m_b)      # never a −1e-16 from round-off
     martensite = remainder * f_km
     retained = remainder * (1.0 - f_km)
 

@@ -116,3 +116,9 @@ def test_check_flag_is_idempotent():
     once = te.temper_embrittlement_check(Heat(composition=VICTIM), exposure_T_C=TEMPER_HI, slow_cool=True)
     twice = te.temper_embrittlement_check(once, exposure_T_C=TEMPER_HI, slow_cool=True)
     assert twice.defects.count(te.TEMPER_EMBRITTLED) == 1 and twice.history[-1].flags_added == ()
+
+
+def test_low_temper_never_enters_the_window_however_slowly_it_cools():
+    # A slow cool only passes THROUGH 375–575 °C if it starts above it. A 200 °C temper is not an exposure.
+    a = te.temper_embrittlement_assessment(VICTIM, exposure_T_C=200.0, slow_cool=True)
+    assert a.susceptible and not a.exposed and not a.embrittled

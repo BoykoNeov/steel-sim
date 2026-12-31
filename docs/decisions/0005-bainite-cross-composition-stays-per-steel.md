@@ -1,5 +1,8 @@
 # 0005 — The bainite cross-composition wall stays per-steel-anchored (refit is a diagnosis, not a law)
 
+> **Corrected 2026-12-31.** Some numbers below predate the science review: see
+> [`science-corrections-2026-12.md`](../memory/science-corrections-2026-12.md) for before → after.
+
 Status: Accepted — 2026-06-12
 Scope: `steel/kinetics.py` bainite composition factor `BC`, `steel/austemper.py` per-steel
 anchoring, and the new validation module `steel/cct_validation.py`. **No engine or frozen

@@ -59,7 +59,7 @@ That cap is :mod:`steel.residual`'s own **named scope edge** ("yield not phase-s
 capped at σ_Y,20"). The fracture coupling consumes the **phase-split** residual path
 (:func:`steel.residual.quench_residual_stress` with ``phase_split_yield=True``): a hard as-quenched
 martensite surface *holds* far higher tension (the soft hot core still yields to generate the mismatch), so
-thick 4340 reaches ~900–1045 MPa and ``√area_c`` falls to ~150–370 µm — straddling realistic clean vs
+thick 4340 reaches ~1200–1415 MPa (30–50 mm half-thickness) and ``√area_c`` falls to ~120–175 µm — straddling realistic clean vs
 dirty inclusions. (A *uniform* yield raise was tried and falsified — it stiffens the hot core, kills the
 mismatch generator, and the residual relaxes to ~0; the *split* is the physical fix, standard in real
 quench-residual FEM.)
@@ -288,8 +288,8 @@ def fracture_check(
     ``"fracture-check"`` :class:`~steel.heat_state.ProcessStep` appended; composition is unchanged.
 
     Note: like :func:`steel.heat_state.quench_crack_check`, this writes ``residual_stress_MPa`` — but from the
-    **phase-split** solve (martensite-bounded, ~1045 MPa for the hero), where ``quench_crack_check`` writes
-    the **single-yield** value (~388 MPa). Running both on one ``Heat`` is last-writer-wins on that field; the
+    **phase-split** solve (martensite-bounded, ~1415 MPa for the hero), where ``quench_crack_check`` writes
+    the **single-yield** value (~391 MPa). Running both on one ``Heat`` is last-writer-wins on that field; the
     trail records which step set it.
     """
     grade = grade or heat.composition.name

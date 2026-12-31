@@ -163,7 +163,7 @@ sims inherit. Full plan: [`docs/plans/steel-production.md`](../../docs/plans/ste
 | 5c | `grain.py` (extend), `plots.grain_figure`, `demo_grain.py` | **coupling** (austenitize → PAGS → ferrite grain → yield + DBTT) + the banked co-benefit figure; `yield ≤ UTS` consistency check | **built ✓** (2026-06-09) |
 | 5 | `steel.ipynb` §5, `app.py` §5, `plots.grain_interactive_figure` | Phase 5 **surfaced in the §9 interactive twins** — slider-driven austenitize → grain → yield + DBTT, the over-austenitizing penalty (DBTT crossing room temperature); replaces the schematic-cartoon stand-in | **built ✓** (2026-06-09) |
 | 6a | `kinetics.py` §5 (extend), `pathint.py` | the **proeutectoid-ferrite bay** — Li/Kirkaldy–Venugopalan ferrite reaction (ceiling A₃) run *before* the pearlite curve; the corrected "A₁-not-A₃" diagnosis; 1045 knee shallows, 4140 stays deep by cited Cr/Mo (plan §13) | **built ✓** (2026-06-09) |
-| 6b | `kinetics.py` §6 (extend), `demo_bainite.py` | the **cited bainite reaction** (Steven–Haynes `Bs`, ΔT¹, `BC`) + the bay's *mechanism* (BC Cr/Mo ≪ FC Cr/Mo) — **descoped as a proven negative**: wiring it into `pathint` would regress the 8620 band, so it stays standalone (plan §13) | **built ✓** (2026-06-09, descoped) |
+| 6b | `kinetics.py` §6 (extend), `demo_bainite.py` | the **cited bainite reaction** (Steven–Haynes `Bs`, ΔT², `BC`) + the bay's *mechanism* (BC Cr/Mo ≪ FC Cr/Mo) — **descoped as a proven negative**: wiring it into `pathint` would regress the 8620 band, so it stays standalone (plan §13) | **built ✓** (2026-06-09, descoped) |
 | 6d | `austemper.py`, `demo_austemper.py`, `steel.ipynb` §6, `app.py` §6 | **austempering** — the isothermal bainite hold, the 6b reaction's valid home: per-steel anchors to the US Steel 1951 atlas (scales derived at import), holdout-proven 50 %-line, KM on the remainder, the minimum-full-transform-hold exercise | **built ✓** (2026-06-10) |
 | 6c | `ideal_diameter.py`, `demo_ideal_diameter.py` | the **critical-diameter (D_c) / measured-Jominy cross-check** — compute the critical diameter *from* the model (`fM=0.5` → EMJ p.29 water-quench conversion) vs **measured** H-bands (SAE J1268 / EMJ; *not* Grossmann-computed): the hardenability **ranking is correct**, 4340 **under-predicted** (Ni potency), 4140 in-band by construction (plan §13) | **built ✓** (2026-06-10) |
 | 7 | `design.py`, `demo_design.py`, `plots.design_figure`, `steel.ipynb` §7, `app.py` §7 | **post-v1 — inverse design**: *name a hardness, get the recipe* — outer grade×quench enumeration × inner temper root-find over the validated forward chain; feasible set cheapest-first, infeasible first-class, Biot honesty. No new physics (plan §14) | **built ✓** (2026-06-10) |
@@ -869,9 +869,9 @@ au.hold_time_to_fraction("4340", 371.1, 0.5)  # = 391 s, the cited anchor (by co
 The discipline (a named step down from 6a's one global knob): **one scale per steel**, each
 derived **at import** from a single cited `(T, t₅₀)` point of the US Steel *Atlas of Isothermal
 Transformation Diagrams* (1951) — because the anchoring probe showed per-steel anchoring
-**predicts** (1080 t₅₀ holdouts ×1.06/×0.96 — the teeth, `test_austemper.py`) while the cited
+**predicts** (1080 t₅₀ holdouts ×0.92/×1.12 — the teeth, `test_austemper.py`) while the cited
 cross-composition arithmetic is **wrong-signed** (atlas: 4340 ~5× slower than 1080; `BC` says
-~7× faster — so the two derived scales differ ×41 and `BC` is never used cross-steel, a pinned
+~7× faster — so the two derived scales differ ×26 and `BC` is never used cross-steel, a pinned
 negative). Claims stop at the atlas **50 % line**; the quench in is idealized instantaneous; the
 un-modeled pearlite race is **policed** (a warning near Bs), not modeled; `pathint` stays
 byte-identical. Artifact: [`docs/figures/steel-austemper.png`](../../docs/figures/steel-austemper.png);

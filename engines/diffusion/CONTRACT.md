@@ -41,8 +41,11 @@ one engine serves both mass and heat modes from the same code.
 - **θ-method implicit time stepping**, one tridiagonal solve per step
   (`scipy.linalg.solve_banded`): `backward_euler` (θ=1, default),
   `crank_nicolson` (θ=½, optional).
-- Interior **face diffusivity = harmonic mean** of the two cell values (exact
-  flux continuity across a D-discontinuity; reduces to D for constant D).
+- Interior **face diffusivity = distance-weighted harmonic mean** of the two cell
+  values — the two half-cells as resistances in series, so flux continuity across a
+  D-discontinuity is exact on **non-uniform** grids too. On a uniform grid it is the
+  plain harmonic mean; for constant D it is D. (ADR 0012 — the unweighted mean this
+  used to carry was exact only between equal-width cells.)
 
 ## API
 
@@ -130,8 +133,8 @@ same `state` — never a live solver object.
 5. **Variable diffusivity** (`test_variable_d.py`): the callable `D(t)` path
    matches the τ=∫D time-substitution analytic field (the carbon-during-cooling
    case steel uses next), and an array `D(x)` two-layer medium reproduces the
-   exact series-resistance steady state — the one check that exercises the
-   harmonic-mean face diffusivity.
+   exact series-resistance steady state, on a uniform **and** a non-uniform grid —
+   the checks that exercise the harmonic-mean face diffusivity.
 6. **Nonlinear `D(u)`** (`test_nonlinear_d.py`, the v1.1 re-seal): a constant `D(u)`
    reproduces the scalar-`D` run to machine precision (the linear path is unperturbed);
    a varying `D(u)` matches the **Boltzmann self-similar** reference (independent

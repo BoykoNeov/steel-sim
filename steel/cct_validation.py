@@ -20,23 +20,23 @@ never number-matching ([[di-crosscheck-source]] "read the SHAPE").
 THE MODEL-FAITHFUL PREDICTION. For the separable site-saturation reaction ``dU/dt = K(T)·g(U)`` the
 isothermal time to 50 % is ``t = S(0.5)/K(T)``; ``K`` is linear in the global scale, so a prediction
 anchored on ONE steel is ``t̂(s) = t_atlas(anchor)·K(anchor)/K(s)``. Crucially ``K`` carries the
-**per-steel grain size** ``2^(0.41·G)`` (atlas G spans 6→10 ≈ 3× rate) and **per-steel ceiling**
-``(Bs − T)`` (Steven–Haynes) — both real cross-steel confounds, both folded in here, not waved away.
+**per-steel grain size** ``2^(0.29·G)`` (atlas G spans 6→10 ≈ 3× rate) and **per-steel ceiling**
+``(Bs − T)²`` (Steven–Haynes) — both real cross-steel confounds, both folded in here, not waved away.
 Only the **composition factor** is swapped to test a hypothesis: :func:`predicted_t50` runs the
 *same* :class:`~steel.kinetics.BainiteReaction` rate with its ``BC`` field replaced by ``PC`` or
 ``FC`` (a controlled experiment — identical undercooling shape, different composition weighting).
 
 THE HEADLINE IS BIAS-IMMUNE — it rests on the **two cited anchors only** (:func:`cited_anchor_wall`).
 1080 and 4340 carry the carefully-read austemper anchor times (70.6 s, 391 s — *not* this study's
-reads). Anchor the cited ``BC`` rate on 1080 and predict 4340: ``BC`` says 4340 transforms ~9 s
+reads). Anchor the cited ``BC`` rate on 1080 and predict 4340: ``BC`` says 4340 transforms in ~15 s
 (**faster** than 1080's 70.6 s); the atlas measures 391 s (**5.5× slower**). So ``BC`` inverts the
-cited 1080↔4340 ordering and misses the ratio by **~×40, wrong-signed** — and that ×40 *reproduces*
-:mod:`austemper`'s independently-derived 1080/4340 scale gap (≈ 6.8e3 / 1.7e2), which both confirms
+cited 1080↔4340 ordering and misses the ratio by **~×26, wrong-signed** — and that ×26 *reproduces*
+:mod:`austemper`'s independently-derived 1080/4340 scale gap (≈ 63 / 2.5), which both confirms
 the harness and means **no new reads are needed for the wall to be real**.
 
 THE EIGHT-STEEL READS CORROBORATE, THEY DON'T CARRY (see :func:`grade_factors`):
   * **The wall, quantified.** Across all eight, cited ``BC`` ranks the measured 50 %-line at Spearman
-    ρ ≈ 0.1 (no cross-steel order skill) — because ``BC``'s carbon coefficient (10.18) dwarfs its
+    ρ ≈ 0.26 (little cross-steel order skill) — because ``BC``'s carbon coefficient (10.18) dwarfs its
     alloy coefficients (Cr 0.90, Mo 0.36, Ni 0.55), so it orders steels by *carbon* and calls
     plain-carbon 1080 (the **fastest** measured) the most retarded. **Caveat (named, load-bearing):**
     the six non-anchor times were read off the faint dotted 50 %-line *with this hypothesis already
@@ -44,22 +44,23 @@ THE EIGHT-STEEL READS CORROBORATE, THEY DON'T CARRY (see :func:`grade_factors`):
     marginal (only ~50 °C above ``Mₛ``) and is **not** rested on. The bias-immune cited-anchor result
     above is the claim; these reads only put a number on its size.
   * **No single cited factor combines ranking with magnitude (both metrics anchor-invariant).** On
-    *rank skill* (Spearman, the cross-steel-order metric that matters): ``PC`` 0.81 > ``FC`` 0.48 >
-    ``BC`` 0.10 — the alloy-weighted diffusional factors order bainite, bainite's own carbon-dominated
-    factor does not. On *magnitude spread* (std of log-residual, ×10**std): ``FC`` ~×3.1 is tightest,
-    ``BC`` ~×4.6, ``PC`` ~×6.7 widest — but ``BC``'s is small only because it is nearly **flat** (it
-    barely varies across steels — the no-skill failure mode, consistent with ρ ≈ 0.1), not because it
+    *rank skill* (Spearman, the cross-steel-order metric that matters): ``PC`` 0.83 > ``FC`` 0.48 >
+    ``BC`` 0.26 — the alloy-weighted diffusional factors order bainite, bainite's own carbon-dominated
+    factor does not. On *magnitude spread* (std of log-residual, ×10**std): ``FC`` ~×3.7 is tightest,
+    ``BC`` ~×4.7, ``PC`` ~×8.3 widest — but ``BC``'s is small only because it is nearly **flat** (it
+    barely varies across steels — the no-skill failure mode, consistent with its low ρ), not because it
     tracks. So ``PC`` ranks best but scatters widest, ``FC`` is the most balanced (yet still ρ ≈ 0.48 /
-    ~×3), and *none* is a usable cross-steel law — the mechanistic reading is that bainite retardation
+    ~×4), and *none* is a usable cross-steel law — the mechanistic reading is that bainite retardation
     is **alloy-driven**, which ``BC`` under-weights relative to carbon. (Spotlighting ``PC`` as "the
     winner" on rank alone would be a metric cherry-pick — hence both metrics, both anchor-invariant.)
   * **A one-knob refit is a diagnosis, not a new law.** :func:`carbon_rebalance_holdout` fits a SINGLE
     parameter (the carbon-coefficient weight λ) on a train split and predicts a disjoint split — the
     minimal-DOF bound (a 5-coefficient fit on 8 factor-2 points would memorise noise). λ drives to its
     floor (carbon-term removed) and improves the bainite ranking out-of-sample (TEST ρ 0.4 → 0.8).
-    :func:`refit_decomposition` shows the gain is carried by the **residual cited alloy coefficients**
-    (alloy-only ρ ≈ 0.67 ≫ Bs+grain-only ρ ≈ 0.26), not by the ``Bs``/grain confounds — so the
-    diagnosis is "alloy drives it, carbon corrupts it," not a re-tuned coefficient. The carbon/alloy
+    :func:`refit_decomposition` shows the gain is carried mostly by the **residual cited alloy
+    coefficients** (alloy-only ρ ≈ 0.67) with a real contribution from the ``Bs``/grain confounds
+    (ρ ≈ 0.55) — so the diagnosis is "alloy drives it, carbon corrupts it," stated as a lean, not a
+    clean attribution, and not a re-tuned coefficient. The carbon/alloy
     axis is **under-identified** here (1080 is the lone no-alloy steel; the low-carbon grades that
     would decorrelate it sit above ``Mₛ`` at 700 °F and were excluded), and ``Bs`` itself absorbs some
     carbon dependence — so the refit is reported as a diagnosis only and grafted into nothing.
@@ -183,7 +184,7 @@ def _bainite_rate_at_obs(steel: CrossCheckSteel, which: str, carbon_weight: floa
     """The Li/KV bainite *rate* ``K`` at :data:`CROSSCHECK_T` with the composition factor swapped to ``which``.
 
     Reuses the real :meth:`~steel.kinetics.BainiteReaction.rate` (so the per-steel grain size
-    ``2^(0.41·G)`` and ceiling ``(Bs − T)¹`` are carried exactly) and replaces only the ``BC`` field
+    ``2^(0.29·G)`` and ceiling ``(Bs − T)²`` are carried exactly) and replaces only the ``BC`` field
     with the ``which`` factor value — the controlled experiment: same undercooling shape, different
     composition weighting. The global ``scale`` cancels in :func:`predicted_t50`.
     """
@@ -272,7 +273,7 @@ class CitedAnchorWall:
 
     measured_ratio: float           # t50(4340)/t50(1080) measured — > 1 means 4340 SLOWER (atlas: ~5.5)
     bc_ratio: float                 # BC-model t50(4340)/t50(1080) anchored — < 1 means predicted FASTER
-    miss: float                     # |log-symmetric| ratio error = measured_ratio / bc_ratio (the ×40)
+    miss: float                     # |log-symmetric| ratio error = measured_ratio / bc_ratio (the ×26)
     sign_inverted: bool             # True if model and atlas disagree on which steel is slower
 
 
@@ -281,7 +282,7 @@ def cited_anchor_wall() -> CitedAnchorWall:
 
     Anchors the cited ``BC`` rate on 1080 and predicts 4340's 50 %-time; compares the predicted
     4340/1080 ratio to the measured one. The atlas measures 4340 *slower* than 1080 (ratio > 1);
-    ``BC`` predicts it *faster* (ratio < 1) — a sign inversion whose magnitude (~×40) reproduces
+    ``BC`` predicts it *faster* (ratio < 1) — a sign inversion whose magnitude (~×26) reproduces
     :mod:`austemper`'s independently-derived 1080/4340 scale gap. This is the claim the headline rests
     on; :func:`grade_factors` only quantifies its spread across the wider (read) set.
     """
@@ -369,7 +370,7 @@ def carbon_rebalance_holdout(train: tuple = REFIT_TRAIN, test: tuple = REFIT_TES
 def refit_decomposition(anchor: str = ANCHOR) -> dict:
     """What carries the carbon-deleted (λ→0) ranking — the residual alloy factor, or the ``Bs``/grain confounds?
 
-    At λ = 0 the bainite rate is ``2^(0.41·G)·(Bs − T)·exp(−Q/RT)/BC_alloy`` with ``BC_alloy`` the
+    At λ = 0 the bainite rate is ``2^(0.29·G)·(Bs − T)²·exp(−Q/RT)/BC_alloy`` with ``BC_alloy`` the
     carbon-free residual (cited Mn/Ni/Cr/Mo coefficients). To attribute the ranking, predict the
     measured 50 %-line with each varying piece *in isolation* (the rest pinned to the anchor's value)
     and report Spearman ρ. The honest verdict turns on whether ``alloy-only`` ≫ ``Bs+grain-only``:
@@ -378,7 +379,7 @@ def refit_decomposition(anchor: str = ANCHOR) -> dict:
     """
     a = CROSSCHECK_BY_NAME[anchor]
     Bs_a = kin.steven_haynes_Bs(**{k: a.comp.get(k, 0.0) for k in ("C", "Mn", "Ni", "Cr", "Mo")})
-    grain_a = 2.0 ** (0.41 * a.G)
+    grain_a = 2.0 ** (kin.BAINITE_GRAIN_EXP * a.G)
     alloy_a = _factor_value(a.comp, "bainite", carbon_weight=0.0)
     measured = np.array([s.t50_700F for s in CROSSCHECK_STEELS])
 
@@ -386,9 +387,9 @@ def refit_decomposition(anchor: str = ANCHOR) -> dict:
         times = []                              # predicted 50 %-time ∝ 1/K (the anchor scaling cancels in ρ)
         for s in CROSSCHECK_STEELS:
             Bs = kin.steven_haynes_Bs(**{k: s.comp.get(k, 0.0) for k in ("C", "Mn", "Ni", "Cr", "Mo")})
-            grain = 2.0 ** (0.41 * s.G)
+            grain = 2.0 ** (kin.BAINITE_GRAIN_EXP * s.G)
             alloy = _factor_value(s.comp, "bainite", carbon_weight=0.0)
-            K = ((grain if use_G else grain_a) * ((Bs if use_Bs else Bs_a) - CROSSCHECK_T)
+            K = ((grain if use_G else grain_a) * ((Bs if use_Bs else Bs_a) - CROSSCHECK_T) ** kin.BAINITE_UNDERCOOLING_EXP
                  / (alloy if use_alloy else alloy_a))
             times.append(1.0 / K)
         return _spearman(np.array(times), measured)

@@ -12,7 +12,7 @@ in the benchmark and would only *regress* the morphology-correct split).
 The triad, each leg anchored to its own discipline:
 
 * **Analytical / structural** — the cited Li/KV ``BC`` and Steven–Haynes ``Bs`` reproduce the
-  published coefficients exactly; the undercooling exponent is ``ΔT¹`` (Li 1998 for bainite, NOT the
+  published coefficients exactly; the undercooling exponent is ``ΔT²`` (Li 1998 for bainite, NOT the
   ``ΔT³`` of ferrite/pearlite); the rate vanishes at/above ``Bs``; the isothermal time-to-fraction
   matches the shape integral ``S(X)/K`` (the "recover the constant" leg).
 * **The teeth (cited, scale-free)** — alloy retards the displacive bainite reaction *far less* than
@@ -41,7 +41,7 @@ STEEL_8620 = dict(Mn=0.80, Ni=0.55, Cr=0.50, Mo=0.20, Si=0.25)   # 0.20 %C carbu
 
 
 # --------------------------------------------------------------------------- #
-# Analytical / structural: the cited coefficients, the ΔT¹ form, the ceiling
+# Analytical / structural: the cited coefficients, the ΔT² form, the ceiling
 # --------------------------------------------------------------------------- #
 def test_bainite_BC_matches_cited_li_kv_coefficients():
     # BC = exp(-10.23 + 10.18C + 0.85Mn + 0.55Ni + 0.90Cr + 0.36Mo) — Li (1998) / Kirkaldy–
@@ -62,18 +62,20 @@ def test_steven_haynes_Bs_matches_cited_coefficients():
     assert steven_haynes_Bs(0.40, Mn=0.90, Cr=1.0, Mo=0.20) < steven_haynes_Bs(0.40)
 
 
-def test_undercooling_exponent_is_one_not_three_and_rate_form_is_cited():
-    # Bainite uses ΔT¹ (Li 1998), NOT the ΔT³ of ferrite/pearlite — the one easy place to slip.
-    assert BAINITE_UNDERCOOLING_EXP == 1.0
+def test_undercooling_exponent_is_two_not_three_and_rate_form_is_cited():
+    # Li (1998), as reproduced in Collins et al., Metals 13 (2023) 1168, eqs 6/9/12:
+    #   ferrite 2^(0.41G)·ΔT³, pearlite 2^(0.32G)·ΔT³, bainite 2^(0.29G)·ΔT².
+    assert BAINITE_UNDERCOOLING_EXP == 2.0
+    assert (k.FERRITE_GRAIN_EXP, k.PEARLITE_GRAIN_EXP, k.BAINITE_GRAIN_EXP) == (0.41, 0.32, 0.29)
     br = bainite_reaction_for_steel(0.40, **STEEL_4140)
-    # Recompute K(T) by hand to pin the whole cited rate form: scale·2^(0.41G)·(Bs-T)¹·exp(-Q/RT)/BC.
+    # Recompute K(T) by hand to pin the whole cited rate form: scale·2^(0.29G)·(Bs-T)²·exp(-Q/RT)/BC.
     T = 480.0
-    expected = (br.scale * 2.0 ** (0.41 * FERRITE_ASTM_GRAIN) * (br.Bs - T)
+    expected = (br.scale * 2.0 ** (0.29 * FERRITE_ASTM_GRAIN) * (br.Bs - T) ** 2
                 * math.exp(-KV_Q / (R_CAL * (T + ABS_ZERO))) / br.BC)
     assert br.rate(T) == pytest.approx(expected, rel=1e-12)
-    # ΔT¹ (linear): at a fixed temperature the rate is exactly proportional to the ceiling undercooling.
+    # ΔT²: at a fixed temperature the rate goes as the square of the ceiling undercooling.
     hot = BainiteReaction(Bs=br.Bs + 100.0, BC=br.BC)       # +100 °C more undercooling at the same T
-    assert hot.rate(T) / br.rate(T) == pytest.approx((hot.Bs - T) / (br.Bs - T), rel=1e-12)
+    assert hot.rate(T) / br.rate(T) == pytest.approx(((hot.Bs - T) / (br.Bs - T)) ** 2, rel=1e-12)
 
 
 def test_rate_is_zero_at_and_above_Bs():

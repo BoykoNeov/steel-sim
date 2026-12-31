@@ -17,12 +17,13 @@ phase-trans notes.
 
 **The reaction-start kinetics** (per diffusional reaction; site-saturation):
 
-    τ(X,T) = S(X) / [ 2^(0.41·G) · ΔT^n · exp(−Q/RT) · (1/F_comp) ]
+    τ(X,T) = S(X) / [ 2^(m·G) · ΔT^n · exp(−Q/RT) · (1/F_comp) ]
     S(X)   = ∫₀ˣ dX' / [ X'^(0.4(1−X')) · (1−X')^(0.4X') ]   (the KV sigmoidal shape integral)
 
 with **Q = 27 500 cal/mol** (all reactions; so the gas constant is **R = 1.987 cal/mol·K**, NOT
-the SI 8.314 J — the unit trap), the ASTM grain-size factor `2^(0.41·G)` (ferrite), and the
-undercooling exponent **n = 3** for ferrite & pearlite, **n = 1** for bainite. The composition
+the SI 8.314 J — the unit trap), the ASTM grain-size factor `2^(m·G)` with
+**m = 0.41 / 0.32 / 0.29** (ferrite / pearlite / bainite), and the undercooling exponent **n = 3** for
+ferrite & pearlite, **n = 2** for bainite (corrected 2026-12-31 — [[science-corrections-2026-12]]). The composition
 factor `F_comp` multiplies τ (larger ⇒ slower ⇒ more retarded):
 
 * **Ferrite:** ΔT = (Ae3 − T); `FC = exp(1.00 + 6.31·C + 1.78·Mn + 0.31·Si + 1.12·Ni + 2.70·Cr + 4.06·Mo)`
@@ -46,7 +47,7 @@ carbon coefficient → low-C austenite forms ferrite readily, so one global scal
 
 **Phase 6b OUTCOME (939c80d, merged 2026-06-10) — descoped negative result, the 6a
 "design-fork" pattern again.** The cited `BainiteReaction` is BUILT standalone (Steven–Haynes
-Bs ceiling, **n = 1** undercooling — ΔT¹ not ferrite/pearlite's ΔT³ — and the BC factor above);
+Bs ceiling, **n = 2** undercooling — ΔT² not ferrite/pearlite's ΔT³ — and the BC factor above);
 the ferrite `completion_step` was refactored onto a shared `_kv_site_saturation_step`
 (behaviour-preserving). **The teeth (cited, scale-free): BC's Cr 0.90 / Mo 0.36 ≪ ferrite FC's
 Cr 2.70 / Mo 4.06 — alloy retards displacive bainite ~5.7× for 4140 but reconstructive ferrite

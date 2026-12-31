@@ -154,3 +154,14 @@ def test_field_temperature_increases_from_chill_to_centre(field):
 def test_porosity_prone_fraction_is_a_fraction(field):
     frac = sol.porosity_prone_fraction(field)
     assert 0.0 <= frac <= 1.0
+
+
+def test_solidus_front_starts_at_the_chill_and_ends_at_the_centre():
+    """The two no-crossing limits: nothing frozen yet → front at 0; fully frozen → front at the centre."""
+    from steel.solidification import _isotherm_position
+    x = np.linspace(0.5, 9.5, 10)
+    assert _isotherm_position(x, np.full(10, 1520.0), 1450.0) == 0.0          # all liquid: not started
+    assert _isotherm_position(x, np.full(10, 900.0), 1450.0) == x[-1]         # all solid: arrived
+    # …so the front never jumps back to the chill when the last liquid freezes.
+    fronts = [_isotherm_position(x, 1000.0 + 60.0 * x - s, 1450.0) for s in np.linspace(-500.0, 200.0, 60)]
+    assert np.all(np.diff(fronts) >= -1e-12)

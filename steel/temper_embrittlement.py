@@ -133,13 +133,17 @@ def temper_embrittlement_assessment(
     (< :data:`MO_SUPPRESSION_PCT`). Reheating above :data:`DE_EMBRITTLEMENT_C` and cooling *fast*
     (``slow_cool=False`` from an exposure above the window) clears it — the reversibility. ``exposure_T_C`` is
     the tempering or holding temperature; ``slow_cool`` whether the part then cooled slowly through the window
-    (large forgings do; a fast quench from temper does not).
+    (large forgings do; a fast quench from temper does not) — which needs an exposure at or above its floor:
+    a 200 °C temper never enters the window, however slowly it cools.
     """
     j = j_factor(comp, Sn_pct=Sn_pct)
     susceptible = j >= J_SUSCEPTIBLE
     mo_protected = comp.Mo >= MO_SUPPRESSION_PCT
     held_in_window = TE_WINDOW_C[0] <= exposure_T_C <= TE_WINDOW_C[1]
-    exposed = held_in_window or slow_cool        # time in the window: tempered there, or slow-cooled through it
+    # A slow cool only passes *through* the window if it starts at or above its floor: a 200 °C temper
+    # never gets there, however slowly it cools.
+    slow_cooled_through = slow_cool and exposure_T_C >= TE_WINDOW_C[0]
+    exposed = held_in_window or slow_cooled_through
     embrittled = susceptible and exposed and not mo_protected
     return TemperEmbrittlement(
         j=j, susceptible=susceptible, mo_protected=mo_protected, exposed=exposed, embrittled=embrittled,
@@ -171,7 +175,7 @@ def temper_embrittlement_check(
     cool = "slow-cooled" if slow_cool else "fast-cooled"
     summary = (
         f"temper/expose {exposure_T_C:.0f} °C ({cool}), J-factor {a.j:.0f} "
-        f"(susceptible > {J_SUSCEPTIBLE:.0f}), Mo {heat.composition.Mo:.2f} % → {a.verdict}"
+        f"(susceptible ≥ {J_SUSCEPTIBLE:.0f}), Mo {heat.composition.Mo:.2f} % → {a.verdict}"
     )
     step = ProcessStep("temper-embrittle-check", summary, in_spec=not a.embrittled, flags_added=flags_added)
     return heat.evolve(step, defects=defects)

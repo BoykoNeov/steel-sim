@@ -261,7 +261,8 @@ def centerline_enriched_composition(
     into the last metal to solidify at the centerline. Leans on the **substitutional** alloys
     (:data:`SUBSTITUTIONAL_ALLOYS` — they segregate *and* raise hardenability); **carbon is left at nominal
     by default** (``enrich_carbon=False``) because Scheil over-predicts interstitial C (the module ceiling).
-    ``phase`` selects δ (primary for ``C < 0.53 wt%`` grades) or γ partition coefficients.
+    ``phase`` selects δ (primary for ``C < 0.53 wt%`` grades) or γ partition coefficients. Phosphorus and
+    sulfur are carried through at **nominal** — a lower bound, since both segregate hard.
     """
     def enriched(el: str, wt: float) -> float:
         if wt == 0.0 or el not in SOLUTES:
@@ -279,6 +280,8 @@ def centerline_enriched_composition(
         Ni=enriched("Ni", steel.Ni),
         Cr=enriched("Cr", steel.Cr),
         Mo=enriched("Mo", steel.Mo),
+        P=steel.P,                       # tramps ride through at nominal (their segregation is a named ceiling),
+        S=steel.S,                       # never dropped — a downstream check would otherwise read a clean heat
         name=f"{steel.label()} centerline",
     )
 
@@ -323,6 +326,7 @@ def cast_billet(
     """
     T_liq = liquidus_temperature({
         "C": steel.C, "Mn": steel.Mn, "Si": steel.Si, "Ni": steel.Ni, "Cr": steel.Cr, "Mo": steel.Mo,
+        "P": steel.P, "S": steel.S,
     })
     t_solid = chvorinov_time(modulus, B)
     centerline = centerline_enriched_composition(steel, fs_centerline, phase)

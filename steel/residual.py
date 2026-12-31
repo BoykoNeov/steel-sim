@@ -13,7 +13,7 @@ phase vary through the section:
 
 1. **Thermal contraction** ``ε_th = α·(T − T_ref)`` — the surface cools (contracts) before the core.
 2. **Transformation dilatation** ``ε_tr·f_M`` — austenite (FCC, dense) shearing to martensite (BCT)
-   *expands* ~1 % linear; the surface reaches ``Mₛ`` and expands while the core is still austenite.
+   *expands* ~1.5 % linear; the surface reaches ``Mₛ`` and expands while the core is still austenite.
 
 Neither strain alone leaves residual stress: if the part ends uniform in temperature and phase the
 eigenstrain is uniform and a purely elastic body relaxes to zero. **Residual stress is path-dependent** —
@@ -56,7 +56,7 @@ behind is non-uniform, and self-equilibrated (``∫σ dx = 0``) by construction 
 Cited vs representative (the discipline — no number fitted to a stress measurement)
 -----------------------------------------------------------------------------------
 * **CITED** — the martensite/austenite **lattice parameters** that set the transformation dilatation
-  (Roberts / Kurdjumov–Lyssak relations, :func:`transformation_dilatation`); the **Eurocode 3** elevated-
+  (Roberts' Fe–C relations, :func:`transformation_dilatation`); the **Eurocode 3** elevated-
   temperature reduction factors for steel modulus ``E(T)`` and yield ``σ_Y(T)`` (the standard cited
   elevated-T property curves, :func:`youngs_modulus` / :func:`yield_strength`); Andrews ``Mₛ`` and
   Koistinen–Marburger (inherited); the frozen conduction solver and ``ρ, c_p, k`` (inherited).
@@ -165,18 +165,21 @@ def yield_strength(T: float | np.ndarray) -> float | np.ndarray:
 # --------------------------------------------------------------------------- #
 # 2. Transformation dilatation from cited lattice parameters
 # --------------------------------------------------------------------------- #
-# Lattice-parameter relations (Å, wt% C). Austenite FCC (4 atoms/cell): a_γ = 3.548 + 0.044·C
-# (Roberts 1953 / the standard γ-Fe(C) relation). Martensite BCT (2 atoms/cell), Kurdjumov–Lyssak:
-# a = 2.8664 − 0.0028·C, c = 2.8664 + 0.0116·C. The γ→α′ *volume* change is V_α′/V_γ − 1 with
-# V_γ = a_γ³/4, V_α′ = a²c/2; the **linear** transformation strain is ⅓ of that. These are the cited
-# textbook relations (Honeycombe & Bhadeshia, *Steels*); the absolute dilatation is source-sensitive
-# (a named edge) but the carbon trend and ~1 % magnitude are robust.
-_A_GAMMA_0 = 3.548
+# Lattice-parameter relations (Å, wt% C), all from Roberts (Trans. AIME 197 (1953) 203). Austenite FCC
+# (4 atoms/cell): a_γ = 3.555 + 0.044·C (as quoted by Self et al., Ultramicroscopy 6 (1981) 29).
+# Martensite BCT (2 atoms/cell): a = 2.867 − 0.013·C, c = 2.867 + 0.116·C (as quoted by Hutchinson et
+# al., ISIJ Int. 64 (2024) 176, there in nm: 0.2867 − 0.0013·C, 0.2867 + 0.0116·C). The γ→α′ *volume*
+# change is V_α′/V_γ − 1 with V_γ = a_γ³/4, V_α′ = a²c/2; the **linear** transformation strain is ⅓ of it.
+# UNIT TRAP: the nm slopes are ten times smaller than the Å ones. Until 2026-12 this block carried
+# c = 2.8664 + 0.0116·C *in Å* (tetragonality ten times too weak), which made the expansion collapse to
+# ~1.8 % by volume at 1 %C where the measured figure is ~4 %. The absolute dilatation remains
+# source-sensitive in the last ~0.5 % (a named edge: it is a small difference of large volumes).
+_A_GAMMA_0 = 3.555
 _A_GAMMA_C = 0.044
-_A_MART_0 = 2.8664
-_A_MART_C = -0.0028
-_C_MART_0 = 2.8664
-_C_MART_C = 0.0116
+_A_MART_0 = 2.867
+_A_MART_C = -0.013
+_C_MART_0 = 2.867
+_C_MART_C = 0.116
 
 
 def volume_change_gamma_to_martensite(C: float) -> float:
@@ -184,7 +187,8 @@ def volume_change_gamma_to_martensite(C: float) -> float:
 
     From the cited lattice parameters: ``V_γ = a_γ³/4`` (FCC) and ``V_α′ = a²c/2`` (BCT). Positive (the
     transformation expands); decreases with carbon (austenite expands with C faster than martensite),
-    ~5 % at low carbon to ~2–3 % near eutectoid — the standard dilatometric figures.
+    but only gently: ~4.8 % at low carbon to ~4.4 % near the eutectoid, within ~0.3 % of the handbook
+    line ``4.64 − 0.53·C`` (%). High-carbon martensite does **not** stop expanding.
     """
     a_g = _A_GAMMA_0 + _A_GAMMA_C * C
     a_m = _A_MART_0 + _A_MART_C * C
@@ -199,7 +203,7 @@ def transformation_dilatation(C: float) -> float:
 
     The isotropic linear eigenstrain a fully-martensitic cell carries relative to austenite — the
     quantity multiplied by the local Koistinen–Marburger martensite fraction in the eigenstrain field.
-    ~0.9–1.3 % for the anchored steels; the source of the surface-tension sign flip.
+    ~1.5 % for both anchored steels; the source of the surface-tension sign flip.
     """
     return volume_change_gamma_to_martensite(C) / 3.0
 

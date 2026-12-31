@@ -190,7 +190,8 @@ class FreezingPath:
 def freezing_path_for(steel: Steel, *, freezing_range_C: float = DEFAULT_FREEZING_RANGE_C) -> FreezingPath:
     """The :class:`FreezingPath` of ``steel``: liquidus from Won & Thomas (:mod:`steel.casting`), solidus
     a representative ``freezing_range_C`` below it."""
-    comp = {"C": steel.C, "Mn": steel.Mn, "Si": steel.Si, "Ni": steel.Ni, "Cr": steel.Cr, "Mo": steel.Mo}
+    comp = {"C": steel.C, "Mn": steel.Mn, "Si": steel.Si, "Ni": steel.Ni, "Cr": steel.Cr, "Mo": steel.Mo,
+            "P": steel.P, "S": steel.S}
     T_liq = liquidus_temperature(comp)
     return FreezingPath(T_sol=T_liq - freezing_range_C, T_liq=T_liq)
 
@@ -273,14 +274,16 @@ def _isotherm_position(centers: np.ndarray, T: np.ndarray, level: float) -> floa
     """Interpolated position (m) where the (chill→centre increasing) field ``T`` first rises through ``level``.
 
     The temperature rises from the cold chill (``x = 0``) to the hot centre, so the front is the lowest ``x``
-    at which ``T`` crosses ``level`` from below. Returns 0 if the whole section is below ``level`` (fully past
-    that isotherm) and the centre position if none of it has reached ``level`` yet.
+    at which ``T`` crosses ``level`` from below. When there is no crossing the front sits at whichever end
+    it entered or left by: ``0`` while the whole section is still at/above ``level`` (the front has not left
+    the chill face), and the centre position once all of it is below ``level`` (the front has arrived —
+    fully past that isotherm).
     """
     for j in range(1, len(T)):
         if T[j - 1] < level <= T[j]:
             f = (level - T[j - 1]) / (T[j] - T[j - 1])
             return float(centers[j - 1] + f * (centers[j] - centers[j - 1]))
-    return 0.0 if T[-1] < level else float(centers[-1])
+    return float(centers[-1]) if T[-1] < level else 0.0
 
 
 # --------------------------------------------------------------------------- #

@@ -114,8 +114,9 @@ def test_4340_very_slow_cool_forms_ferrite_and_pearlite():
     # equilibrium cap and grows pearlite — the diffusional high-temperature products.
     res = U.competing_microstructure("4340", *_path("furnace", diameter=0.3))
     assert res.ferrite == pytest.approx(U.unified_system("4340").f_pro, abs=0.02)
-    assert res.pearlite > 0.1
-    assert res.martensite < 0.15
+    # Fully diffusional: every bit of austenite the ferrite leaves goes to pearlite/bainite.
+    assert res.pearlite > 0.2
+    assert res.martensite < 0.01
 
 
 def test_bay_opening_is_resolution_converged():
@@ -150,8 +151,8 @@ def _max_bainite_over_sweep(steel):
 def test_1080_opens_no_bay_but_4340_does():
     # The bay/no-bay contrast that IS the result: 1080 (eutectoid, ferrite inert, pearlite & bainite
     # noses nearly coincident) never makes bainite the majority product; 4340 clearly does.
-    assert _max_bainite_over_sweep("1080") < 0.45          # measured ≈ 0.34 — no open bay
-    assert _max_bainite_over_sweep("4340") > 0.55          # measured ≈ 0.63 — the bay
+    assert _max_bainite_over_sweep("1080") < 0.20          # measured ≈ 0.09 — no open bay
+    assert _max_bainite_over_sweep("4340") > 0.80          # measured ≈ 0.97 — the bay
 
 
 def test_1080_ladder_runs_pearlite_to_martensite():
@@ -161,6 +162,28 @@ def test_1080_ladder_runs_pearlite_to_martensite():
     fast = U.competing_microstructure("1080", *_path("water", diameter=0.01))
     assert slow.dominant() == "pearlite"
     assert fast.dominant() == "martensite"
+
+
+def test_slow_cooled_1080_is_fully_pearlitic():
+    # The isolated-reaction limit: with no competitor of note, a furnace cool must run the eutectoid to
+    # completion. (Regression: charging ΔU against the *current* pool stalled this at 1 − 1/e ≈ 64 %.)
+    slow = U.competing_microstructure("1080", *_path("furnace", diameter=0.05))
+    assert slow.pearlite > 0.98
+    assert slow.martensite < 1e-6
+
+
+def test_lone_reaction_reproduces_its_own_completion():
+    # Switch bainite off (ceiling below Mₛ): pearlite's mass must BE its KV completion U(t) on a hold.
+    from dataclasses import replace
+    from steel.kinetics import _kv_shape_integral
+    sysm = U.unified_system("1080")
+    solo = replace(sysm, bainite=replace(sysm.bainite, Bs=0.0))
+    T_hold = 600.0
+    for X in (0.2, 0.5, 0.9):
+        t_X = _kv_shape_integral(X) / solo.pearlite.rate(T_hold)
+        t = np.linspace(0.0, t_X, 4001)
+        res = U.transform_competing(t, np.full_like(t, T_hold), solo)
+        assert res.pearlite == pytest.approx(X, abs=5e-3)
 
 
 def test_1080_has_no_proeutectoid_ferrite():

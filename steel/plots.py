@@ -1408,7 +1408,7 @@ def _draw_competing_ccurves(ax, view, *, show_ferrite=True, t_lim=(0.1, 1e7)):
             label="pearlite start  (PC, ΔT³)")
     keep = np.isfinite(view.bainite_tau) & (view.bainite_tau < t_lim[1])
     ax.plot(view.bainite_tau[keep], temps[keep], color=PHASE_COLORS["bainite"], lw=2.4,
-            label="bainite start  (BC, ΔT¹, atlas-anchored)")
+            label="bainite start  (BC, ΔT², atlas-anchored)")
 
     noses = [(view.pearlite_nose, PHASE_COLORS["pearlite"]), (view.bainite_nose, PHASE_COLORS["bainite"])]
     if show_ferrite and view.has_ferrite and view.ferrite_nose is not None:

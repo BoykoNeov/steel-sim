@@ -21,7 +21,7 @@ v1.0 consumers are unaffected. See `CONTRACT.md` + [ADR 0004](../../docs/decisio
 |---|---|
 | `CONTRACT.md` | **The sealed API (v1.1).** Start here. PDE, modes, API (incl. the opt-in nonlinear `D_of_u`), sign conventions, the six invariants, the validation boundary. |
 | `diffusion1d.py` | The solver: `Diffusion1D`, `Grid`/`uniform_grid`/`grid_from_edges`, `Dirichlet`/`Neumann`/`Robin`. Cell-centered finite volume + θ-method implicit stepping; opt-in nonlinear `D_of_u` (Picard-in-step, backward Euler). |
-| `tests/` | The seal (24 tests): `test_erfc` (analytical limit + 2nd-order spatial convergence), `test_conservation` (exact no-flux mass balance), `test_stability` (unconditional stability, per method), `test_source` (source-augmented conservation), `test_variable_d` (callable `D(t)` + array `D(x)`/harmonic mean), `test_time_order` (BE 1st- / CN 2nd-order in time), `test_robin_heat` (heat-mode Robin + flux bookkeeping), `test_nonlinear_d` (the **v1.1 D(u) re-seal**: const-D(u)≡scalar-D, Boltzmann self-similar match, exact conservation, monotonicity, Picard convergence). |
+| `tests/` | The seal (25 tests): `test_erfc` (analytical limit + 2nd-order spatial convergence), `test_conservation` (exact no-flux mass balance), `test_stability` (unconditional stability, per method), `test_source` (source-augmented conservation), `test_variable_d` (callable `D(t)` + array `D(x)`/harmonic mean, uniform + non-uniform grid), `test_time_order` (BE 1st- / CN 2nd-order in time), `test_robin_heat` (heat-mode Robin + flux bookkeeping), `test_nonlinear_d` (the **v1.1 D(u) re-seal**: const-D(u)≡scalar-D, Boltzmann self-similar match, exact conservation, monotonicity, Picard convergence). |
 
 ## Run the seal
 

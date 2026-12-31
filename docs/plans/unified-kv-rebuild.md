@@ -1,5 +1,8 @@
 # Unified-KV competing-reaction rebuild — the "6b deepening"
 
+> **Corrected 2026-12-31.** Some numbers below predate the science review: see
+> [`science-corrections-2026-12.md`](../memory/science-corrections-2026-12.md) for before → after.
+
 > Working plan for the one item the steel plan still lists `[available]` in the §11
 > menu: replace the single Grossmann-shifted pearlite curve with **ferrite +
 > pearlite + bainite raced as one Kirkaldy–Venugopalan competing-reaction system**,

@@ -1,5 +1,8 @@
 # Steel Production Simulator — Project Plan
 
+> **Corrected 2026-12-31.** Some numbers below predate the science review: see
+> [`science-corrections-2026-12.md`](../memory/science-corrections-2026-12.md) for before → after.
+
 > Per-project plan of the educational-simulator program it was authored in. Built to the
 > **Section 10 template** of `ARCHITECTURE.md`; inherits Sections
 > 2–9 as fixed invariants (compliance check in §8 below). It **builds and freezes the

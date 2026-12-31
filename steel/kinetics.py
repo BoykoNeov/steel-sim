@@ -460,6 +460,7 @@ FERRITE_FC_COEFFS = {                       # KV ferrite composition-factor expo
     "const": 1.00, "C": 6.31, "Mn": 1.78, "Si": 0.31, "Ni": 1.12, "Cr": 2.70, "Mo": 4.06,
 }
 FERRITE_ASTM_GRAIN = 7.0                    # reference austenitic ASTM grain-size number (~30 µm) — physical, NOT a knob
+FERRITE_GRAIN_EXP = 0.41                   # Li (1998) ferrite grain factor 2^(0.41·G); pearlite 0.32, bainite 0.29
 FERRITE_KINETIC_SCALE = 8.0                # the ONE calibrated knob (see above): KV→project time-base reconciliation,
                                             # held at the largest value keeping a 0.2 %C core in its published ~30–40 HRC
                                             # band. Larger over-softens low-C cores; smaller leaves 1045 deeper.
@@ -538,7 +539,7 @@ class FerriteReaction:
             return 0.0
         T_K = T + ABS_ZERO
         dTu = self.Ae3 - T
-        return (self.scale * 2.0 ** (0.41 * self.G) * dTu ** 3
+        return (self.scale * 2.0 ** (FERRITE_GRAIN_EXP * self.G) * dTu ** 3
                 * math.exp(-KV_Q / (R_CAL * T_K)) / self.FC)
 
     def completion_step(self, U: float, T: float, dt: float) -> float:
@@ -596,9 +597,11 @@ def ferrite_reaction_for_steel(
 #      [[ferrite-bay-source]]). Same site-saturation rate form ``dU/dt = K(T)·g(U)`` and shape ``g``
 #      (:func:`_kv_shape_g`); only three reaction-specific pieces differ from ferrite: the **ceiling**
 #      is the bainite-start ``Bs`` (Steven & Haynes 1956, :func:`steven_haynes_Bs`), NOT Ae3; the
-#      **undercooling exponent is n = 1** (``ΔT¹``, Li 1998 for bainite — verified against the pinned
-#      source, NOT the ``ΔT³`` of ferrite/pearlite, the one easy slip); the **composition factor** is
-#      ``BC`` (:func:`bainite_BC`).
+#      **undercooling exponent is n = 2** (``ΔT²``, Li 1998 for bainite — NOT the ``ΔT³`` of
+#      ferrite/pearlite) with its own grain factor ``2^(0.29·G)``; the **composition factor** is
+#      ``BC`` (:func:`bainite_BC`). (Until 2026-12 this file carried n = 1 and ferrite's 0.41 for all
+#      three reactions — a transcription slip. The atlas corroborates the correction independently:
+#      4340's bainite nose moves from 458 °C to 426 °C, where the atlas measures ~430 °C.)
 #   2. **THE TEETH — the cited, scale-free coefficient ratio.** BC's **Cr (0.90) / Mo (0.36)**
 #      coefficients are far smaller than ferrite ``FC``'s **Cr (2.70) / Mo (4.06)**: alloy retards the
 #      displacive bainite reaction **weakly** but the reconstructive ferrite/pearlite reaction
@@ -629,7 +632,7 @@ def ferrite_reaction_for_steel(
 #     labelled, bainite). Replacing it would be a regression, so :mod:`pathint` is left byte-identical.
 #
 # CITED vs CALIBRATED:
-#   * CITED & VALIDATED — the BC coefficients, the Steven–Haynes Bs, the ΔT¹ form, Q, the grain
+#   * CITED & VALIDATED — the BC coefficients, the Steven–Haynes Bs, the ΔT² form, Q, the grain
 #     factor, and the **scale-free coefficient ratio** (the teeth). These stand on their own.
 #   * UNANCHORED — :data:`BAINITE_KINETIC_SCALE` is now only a **demonstration parameter** (it sets
 #     where the isothermal nose sits, nothing in the validated microstructure pipeline). Because the
@@ -645,7 +648,8 @@ def ferrite_reaction_for_steel(
 BAINITE_BC_COEFFS = {                       # KV bainite composition-factor exponent coefficients (per wt%)
     "const": -10.23, "C": 10.18, "Mn": 0.85, "Ni": 0.55, "Cr": 0.90, "Mo": 0.36,
 }
-BAINITE_UNDERCOOLING_EXP = 1.0              # ΔT¹ for bainite (Li 1998) — NOT the ΔT³ of ferrite/pearlite
+BAINITE_UNDERCOOLING_EXP = 2.0              # ΔT² for bainite (Li 1998) — NOT the ΔT³ of ferrite/pearlite
+BAINITE_GRAIN_EXP = 0.29                    # Li (1998) bainite grain factor 2^(0.29·G) — weaker than ferrite's 0.41
 # Steven & Haynes (1956) bainite-start temperature Bs(comp) (°C, wt%; their 65-steel linear
 # regression), valid ~0.1–0.55 %C low-alloy — the bainite reaction's CEILING (above Bs, no bainite).
 STEVEN_HAYNES_BS_BASE = 830.0
@@ -653,9 +657,10 @@ STEVEN_HAYNES_BS_COEFFS = {"C": -270.0, "Mn": -90.0, "Ni": -37.0, "Cr": -70.0, "
 # A DEMONSTRATION parameter (NOT a validated calibration): it sets where the bainite isothermal nose
 # sits relative to the pearlite curve, nothing in the validated microstructure pipeline (the reaction
 # is not wired into pathint — see the §6 negative result above). Chosen only so the isothermal C-curve
-# nose is readable beside the pearlite nose; the absolute austempering times it implies are slow and
-# unanchored (named, not validated). The teeth — the scale-free BC/FC coefficient ratio — do not use it.
-BAINITE_KINETIC_SCALE = 10.0
+# nose is readable beside the pearlite nose: 1.0 is the cited Li/KV base itself, unscaled. The absolute
+# austempering times it implies are unanchored (named, not validated; the per-steel atlas anchors live
+# in :mod:`austemper`). The teeth — the scale-free BC/FC coefficient ratio — do not use it.
+BAINITE_KINETIC_SCALE = 1.0
 
 
 def steven_haynes_Bs(C: float, Mn: float = 0.0, Ni: float = 0.0,
@@ -703,7 +708,7 @@ class BainiteReaction:
 
     Mirrors :class:`FerriteReaction` (same Li/KV site-saturation family, same shape ``g``) but with
     the bainite-specific ceiling ``Bs`` (Steven & Haynes, :func:`steven_haynes_Bs`), undercooling
-    exponent ``n = 1`` (:data:`BAINITE_UNDERCOOLING_EXP`) and composition factor ``BC``
+    exponent ``n = 2`` (:data:`BAINITE_UNDERCOOLING_EXP`) and composition factor ``BC``
     (:func:`bainite_BC`). Unlike ferrite there is no equilibrium cap (bainite is a non-equilibrium
     product). **It is deliberately NOT attached to :class:`CCurve` or integrated into :mod:`pathint`**
     — the §6 negative result shows that, at any scale keeping the 8620 core in its hardness band, a
@@ -721,16 +726,16 @@ class BainiteReaction:
     def rate(self, T: float) -> float:
         """Site-saturation rate coefficient ``K(T)`` (per s) — 0 at/above ``Bs``.
 
-        ``K = scale·2^(0.41·G)·(Bs − T)¹·exp(−Q/RT)/BC`` with ``T`` in kelvin and ``Q`` in cal/mol
+        ``K = scale·2^(0.29·G)·(Bs − T)²·exp(−Q/RT)/BC`` with ``T`` in kelvin and ``Q`` in cal/mol
         (gas constant :data:`R_CAL`) — the same form as :meth:`FerriteReaction.rate` but with the
-        ``ΔT¹`` bainite undercooling and the ``Bs`` ceiling. The ``dU/dt = K·g(U)`` step is
+        ``ΔT²`` bainite undercooling and the ``Bs`` ceiling. The ``dU/dt = K·g(U)`` step is
         :func:`_kv_site_saturation_step` (via :meth:`completion_step`).
         """
         if T >= self.Bs:
             return 0.0
         T_K = T + ABS_ZERO
         dTu = self.Bs - T
-        return (self.scale * 2.0 ** (0.41 * self.G) * dTu ** BAINITE_UNDERCOOLING_EXP
+        return (self.scale * 2.0 ** (BAINITE_GRAIN_EXP * self.G) * dTu ** BAINITE_UNDERCOOLING_EXP
                 * math.exp(-KV_Q / (R_CAL * T_K)) / self.BC)
 
     def completion_step(self, U: float, T: float, dt: float) -> float:
@@ -797,7 +802,7 @@ def bainite_reaction_for_steel(
 # as ferrite/bainite; only three reaction-specific pieces differ:
 #   * the **ceiling** is the eutectoid **Ae1** (= :func:`~steel.fe_c.A1`, 727 °C — pearlite is the
 #     eutectoid product and cannot form above A1, the corrected-diagnosis point of §5);
-#   * the **undercooling exponent is n = 3** (``ΔT³``, like ferrite — *not* bainite's ``ΔT¹``);
+#   * the **undercooling exponent is n = 3** (``ΔT³``, like ferrite — *not* bainite's ``ΔT²``), with grain factor ``2^(0.32·G)``;
 #   * the **composition factor** is ``PC`` (:func:`pearlite_PC`), whose Mo enters as **√Mo** (the one
 #     functional-form difference from FC/BC's linear Mo — cited, Li 1998 / KV 1983).
 # Unlike ferrite there is no equilibrium cap (pearlite consumes whatever austenite the competition
@@ -816,7 +821,8 @@ def bainite_reaction_for_steel(
 PEARLITE_PC_COEFFS = {                      # KV pearlite composition-factor exponent coefficients (per wt%)
     "const": -4.25, "C": 4.12, "Mn": 4.36, "Si": 0.44, "Ni": 1.71, "Cr": 3.33, "sqrtMo": 5.19,
 }
-PEARLITE_UNDERCOOLING_EXP = 3.0             # ΔT³ for pearlite (Li 1998) — like ferrite, NOT bainite's ΔT¹
+PEARLITE_UNDERCOOLING_EXP = 3.0             # ΔT³ for pearlite (Li 1998) — like ferrite, NOT bainite's ΔT²
+PEARLITE_GRAIN_EXP = 0.32                   # Li (1998) pearlite grain factor 2^(0.32·G)
 # The ONE calibrated global knob (see above): KV→project pearlite time-base reconciliation, set so the
 # 1080 pearlite-reaction nose lands on the frozen single-curve ~1 s nose (consistency with the
 # four-curves anchor). PC's right-direction alloy dependence makes a single global scale honest (cf.
@@ -824,7 +830,7 @@ PEARLITE_UNDERCOOLING_EXP = 3.0             # ΔT³ for pearlite (Li 1998) — l
 # :mod:`unified_kv` *derives* the authoritative scale at import from the frozen ``CCurve().nose()``
 # target (the "no stored magic number" discipline, like :data:`~steel.austemper.ANCHORED_SCALES`), so
 # the two never drift — exactly the 6b ``BAINITE_KINETIC_SCALE`` default + austemper-derived pattern.
-PEARLITE_KINETIC_SCALE = 0.50              # ≈ 1080-nose-calibrated (unified_kv derives the exact value)
+PEARLITE_KINETIC_SCALE = 0.78              # ≈ 1080-nose-calibrated (unified_kv derives the exact value)
 
 
 def pearlite_PC(C: float, Mn: float = 0.0, Si: float = 0.0, Ni: float = 0.0,
@@ -866,7 +872,7 @@ class PearliteReaction:
     def rate(self, T: float) -> float:
         """Site-saturation rate coefficient ``K(T)`` (per s) — 0 at/above ``Ae1``.
 
-        ``K = scale·2^(0.41·G)·(Ae1 − T)³·exp(−Q/RT)/PC`` with ``T`` in kelvin and ``Q`` in cal/mol
+        ``K = scale·2^(0.32·G)·(Ae1 − T)³·exp(−Q/RT)/PC`` with ``T`` in kelvin and ``Q`` in cal/mol
         (gas constant :data:`R_CAL`) — the same form as :meth:`FerriteReaction.rate` but with the
         ``Ae1`` (eutectoid) ceiling and the pearlite ``PC`` factor.
         """
@@ -874,7 +880,7 @@ class PearliteReaction:
             return 0.0
         T_K = T + ABS_ZERO
         dTu = self.Ae1 - T
-        return (self.scale * 2.0 ** (0.41 * self.G) * dTu ** PEARLITE_UNDERCOOLING_EXP
+        return (self.scale * 2.0 ** (PEARLITE_GRAIN_EXP * self.G) * dTu ** PEARLITE_UNDERCOOLING_EXP
                 * math.exp(-KV_Q / (R_CAL * T_K)) / self.PC)
 
     def completion_step(self, U: float, T: float, dt: float) -> float:

@@ -27,8 +27,8 @@ homogenization**. Hot-tear reads the *transient interdendritic liquid* during fr
 gate and pass the other**: castability is not forgeability. (There is no "bulk" liquid to read during
 freezing — segregation is intrinsic to the mechanism, not a refinement of it.) The model uses the **liquid**
 Scheil composition (:func:`steel.casting.scheil_liquid_composition`) for *both* Mn and S — never
-:func:`steel.casting.centerline_enriched_composition`, which returns the depleted *solid* and would drop S
-entirely.
+:func:`steel.casting.centerline_enriched_composition`, which returns the depleted *solid* and leaves P and S
+at nominal.
 
 The honest posture — a new consumer, NO strict tooth, one soft OoM-coherence note
 ---------------------------------------------------------------------------------

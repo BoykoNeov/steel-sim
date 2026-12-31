@@ -35,7 +35,7 @@ entry with none says so rather than inventing one, and is swept by a stated fact
 |---|---|---|---|---|---|---|
 | `kinetics.HARDENABILITY_SCALE` | 1.13 | exponent | — | no | exponent on the Grossmann potency ratio → the alloy C-curve time shift M (Phase 2b) | set so 4140's Jominy traverse lands in its published band; 1045 ≈ identity falls out. The Grossmann ratio alone gives ≈6×, this nudges it up (kinetics.py §2b). |
 | `kinetics.FERRITE_KINETIC_SCALE` | 8 | – | — | no | KV→project time-base for the proeutectoid-ferrite reaction (Phase 6a) | the largest value keeping a 0.2 %C core inside its published ~30–40 HRC band; larger over-softens low-C cores, smaller leaves 1045 too deep (kinetics.py §5). |
-| `kinetics.PEARLITE_KINETIC_SCALE` | 0.5 | – | — | no | KV→project time-base for the pearlite reaction (standalone default) | 1080 pearlite nose ≈ the frozen ~1 s four-curves nose; unified_kv derives the exact value at import so the two never drift (kinetics.py §7). |
+| `kinetics.PEARLITE_KINETIC_SCALE` | 0.78 | – | — | no | KV→project time-base for the pearlite reaction (standalone default) | 1080 pearlite nose ≈ the frozen ~1 s four-curves nose; unified_kv derives the exact value at import so the two never drift (kinetics.py §7). |
 | `properties.HJ_CONSTANT` | 20 | – | — | no | the Hollomon–Jaffe constant C (T in K, t in h) of the tempering master curve (Phase 3b) | a cited literature value ≈20 for low-alloy steel (Hollomon & Jaffe 1945), defaulted not fitted; mildly carbon-dependent in the source, left as a per-call override. |
 | `properties.P_TEMPER_ONSET` | 8500 | HJ parameter | — | no | where fractional softening begins on the master curve (≈150 °C / 1 h) | the two breakpoints reproduce the well-known 1 h tempering response of ~0.4 %C martensite (ASM/Grange charts) — asserted only with loose sanity bands (properties.py §3b). |
 | `properties.P_OVERTEMPERED` | 19500 | HJ parameter | — | no | the spheroidite floor of the master curve (≈700 °C / 1 h) | as P_TEMPER_ONSET. |
@@ -75,7 +75,7 @@ entry with none says so rather than inventing one, and is swept by a stated fact
 
 | constant | value | unit | documented bracket | may gate a verdict? | role | basis |
 |---|---|---|---|---|---|---|
-| `kinetics.BAINITE_KINETIC_SCALE` | 10 | – | — | no | where the standalone bainite isothermal nose sits beside the pearlite nose (Phase 6b) | unanchored — the reaction is not wired into pathint, so there is nothing to calibrate it against; austemper derives per-steel atlas-anchored scales instead (ADR 0005). |
+| `kinetics.BAINITE_KINETIC_SCALE` | 1 | – | — | no | where the standalone bainite isothermal nose sits beside the pearlite nose (Phase 6b) | unanchored — the reaction is not wired into pathint, so there is nothing to calibrate it against; austemper derives per-steel atlas-anchored scales instead (ADR 0005). |
 
 ### fitted-input (2)
 
