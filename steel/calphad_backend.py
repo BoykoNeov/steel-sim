@@ -442,14 +442,16 @@ class CalphadBackend:
         0.0 for absent phases), summing to 1 — the same currency and shape ``fe_c``
         returns, now from real thermodynamics. Intended for **binary Fe-C**; for an
         alloy steel use :meth:`equilibrium_point` (alloy carbides have no fe_c key).
+        Raises ``ValueError`` where a phase outside that currency — liquid, notably — is stable.
         """
         point = self.equilibrium_point({"C": C0}, T_celsius)
         out = {"ferrite": 0.0, "austenite": 0.0, "cementite": 0.0}
         for label, frac in point.mass_fractions.items():
-            if label in out:
-                out[label] += frac
-            else:  # an alloy carbide / liquid slipped in — fold into cementite, flagged by sum
-                out["cementite"] += frac
+            if label not in out:
+                # Never fold it into cementite: a half-molten steel would read as half carbide, sum still 1.
+                raise ValueError(f"{label} is stable at {C0:g} %C, {T_celsius:g} °C and has no fe_c key — "
+                                 "use equilibrium_point")
+            out[label] += frac
         return out
 
     # -- boundary finders ----------------------------------------------------- #

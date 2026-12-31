@@ -191,6 +191,9 @@ def test_live_phase_fractions_is_fe_c_drop_in(binary_backend):
     # 0.40 %C just below A₃ (~787 °C): mostly austenite with some pro-eutectoid ferrite.
     assert out["austenite"] > out["ferrite"] > 0.0
     assert out["cementite"] == pytest.approx(0.0, abs=1e-6)
+    # Above the eutectic a cast iron is part liquid: that must be refused, not reported as cementite.
+    with pytest.raises(ValueError, match="liquid"):
+        binary_backend.phase_fractions(3.0, 1250.0)
 
 
 @pytest.mark.slow

@@ -235,11 +235,12 @@ legend vocabulary the notebooks and README describe.
 
 - [x] §1 pass 1 (2026-09-05)
 - [ ] §2 gallery thumbnails
-- [ ] §3 figure audit — learning-path six
-- [ ] §3 figure audit — the rest
+- [x] §3 figure audit — learning-path six (2026-12-31)
+- [x] §3 figure audit — the rest (2026-12-31; label rules held by `steel/tests/test_figure_style.py`)
 - [ ] §4 shared solidification fixture
 - [ ] §5.1 resolution defaults (measure first)
-- [ ] §6 temper section
-- [ ] §7 app smoke tests
+- [x] §6 temper section (2026-12-31: one strength chart with a measure picker, beside toughness)
+- [x] §7 app smoke tests (2026-12-31: `steel/tests/test_apps_render.py`)
 - [ ] §8 `bank_figure`
-- [ ] §9 house style
+- [x] §9 house style (2026-12-31: `plots.house_style`, applied per builder rather than through
+  `bank_figure`; `PHASE_COLORS` **did** change — the old set failed colour-blind separation)

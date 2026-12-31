@@ -74,8 +74,9 @@ sims inherit. Full plan: [`docs/plans/steel-production.md`](../../docs/plans/ste
   — on the path) where relative imports fail; verify with `python steel/app.py` (it must
   reach `import streamlit` inside `main()` and die only there). (2) `main()` is kept paper-thin so
   only `st.*` calls can raise — every value is computed/formatted in a tested helper. Needs
-  `pip install -e .[viz,app]`. The temper view uses streamlit-native `st.line_chart`, one chart per
-  quantity (HV/HRC/UTS/toughness live on different scales).
+  `pip install -e .[viz,app]`. All three apps are one tab per topic, with each tab's controls inside it;
+  shared display pieces are in `_ui.py`, and `tests/test_apps_render.py` runs each page headless. The temper
+  view uses streamlit-native `st.line_chart`: one strength measure at a time, beside toughness.
 - **To work on grain growth (Phase 5a):** `grain.py` + `tests/test_grain.py`. The grain-size axis —
   austenite grain growth `Dᵐ−D₀ᵐ=K₀·exp(−Q/RT)·t` + ASTM E112 `G↔d`; **orthogonal** to the hardness
   chain (no engine touch, no frozen benchmark moved). Its kinetics are pinned to a cited S960MC
