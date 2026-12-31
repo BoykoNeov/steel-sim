@@ -17,10 +17,15 @@ Requires the optional ``viz`` extra (``pip install -e .[viz]``).
 """
 from __future__ import annotations
 
+import functools
 import math
+import textwrap
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib import patheffects
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 
 from . import grain
 from .kinetics import CCurve
@@ -30,12 +35,14 @@ from .grain import GrainProperties
 from .properties import JominyHardness, RELIABLE_HRC_MIN, rockwell_c_to_vickers
 from .carburize import CarburizedProfile, CarburizedTraverse
 
-# Stable colours so the legend reads the same across every figure.
+# Stable colours so the legend reads the same across every figure. Adjacent phases (the order the stacks
+# draw them in) stay ≥ 11 ΔE (OKLab ×100) apart under simulated red-green colour blindness; the previous
+# orange/green pair measured 4. Retained austenite is grey on purpose — the untransformed remainder.
 PHASE_COLORS = {
-    "ferrite": "#f2d7a8",             # pale — soft proeutectoid α (the diffusional high-T product, Phase 6a)
-    "pearlite": "#e8833a",            # warm — diffusional, slow, soft
-    "bainite": "#4a9b5e",
-    "martensite": "#3b6db5",          # cool — athermal, fast, hard
+    "ferrite": "#f0b429",             # amber — soft proeutectoid α (the diffusional high-T product)
+    "pearlite": "#d9542b",            # warm — diffusional, slow, soft
+    "bainite": "#1a9e85",             # teal — intermediate
+    "martensite": "#2f62b0",          # cool — athermal, fast, hard
     "retained_austenite": "#9aa0a6",
 }
 PHASE_LABELS = {
@@ -53,6 +60,171 @@ MEDIUM_COLORS = {
 }
 
 
+# Pass / fail. Always paired with a word ("sound" / "CRACK"), and 10 ΔE apart for red-green colour-blind
+# readers — teal rather than the traffic-light green that reads as the same brown as the red.
+GOOD_COLOR = "#1a8f7a"
+WARN_COLOR = "#c0392b"
+
+# Hardness heat-maps: one hue, light (soft) → dark (hard) — the martensite blue taken to depth, so the
+# map reads in the same language as the phase bars and survives greyscale printing.
+HARDNESS_CMAP = LinearSegmentedColormap.from_list(
+    "steel_hardness", ["#dcebfb", "#9dc8f7", "#519ced", "#2370cd", "#0f4a96", "#0a2d5e"]
+).with_extremes(bad="#ececec")
+
+
+# --------------------------------------------------------------------------- #
+# House style — one look for every figure (layout only; it never touches the numbers drawn)
+# --------------------------------------------------------------------------- #
+_STYLE = {
+    "font.family": "DejaVu Sans",      # ships with matplotlib — the same glyphs on every machine
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.edgecolor": "#a8adb3",
+    "axes.linewidth": 0.9,
+    "axes.labelcolor": "#33383d",
+    "axes.titlepad": 9.0,
+    "axes.axisbelow": True,
+    "text.color": "#1d2126",
+    "xtick.color": "#5b6168",
+    "ytick.color": "#5b6168",
+    "xtick.labelcolor": "#3d4349",
+    "ytick.labelcolor": "#3d4349",
+    "grid.color": "#c4c9cf",
+    "grid.linewidth": 0.7,
+    "legend.framealpha": 0.92,
+    "legend.edgecolor": "#d9dce0",
+    "legend.fancybox": True,
+    "lines.solid_capstyle": "round",
+    "patch.linewidth": 0.8,
+}
+
+
+def house_style(builder):
+    """Decorator for the figure builders: draw under :data:`_STYLE`, then tidy with :func:`_finish`.
+
+    A context, not a global ``rcParams`` edit — importing this module must not restyle a notebook's own plots.
+    """
+    @functools.wraps(builder)
+    def styled(*args, **kwargs):
+        with plt.rc_context(_STYLE):
+            fig = builder(*args, **kwargs)
+            _finish(fig)
+        return fig
+    return styled
+
+
+def _luminance(color) -> float:
+    r, g, b = to_rgb(color)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _wrap_to(text, max_px: float, renderer) -> int:
+    """Re-flow a one-line title that is wider than ``max_px``; returns the number of lines added."""
+    s = text.get_text()
+    if not s or "\n" in s:
+        return 0
+    width = text.get_window_extent(renderer).width
+    if width <= max_px:
+        return 0
+    lines = math.ceil(width / max_px)
+    text.set_text(textwrap.fill(s, math.ceil(len(s) / lines) + 6, break_long_words=False))
+    return text.get_text().count("\n")
+
+
+def _finish(fig: "plt.Figure") -> None:
+    """The shared last pass: legible labels, no clipped titles.
+
+    * dark text drawn over the data gets a thin white halo, so a label crossing a line stays readable;
+    * a twin axis gets its right spine back (the style drops it everywhere else);
+    * titles wider than their panel — or the figure — wrap, and the panels move down to make room.
+    """
+    halo = [patheffects.withStroke(linewidth=2.6, foreground="white", alpha=0.9)]
+    for ax in fig.axes:
+        if ax.yaxis.get_ticks_position() == "right" and ax.get_label() != "<colorbar>":
+            ax.spines["right"].set_visible(True)
+        for t in ax.texts:
+            if t.get_text() and t.get_bbox_patch() is None and _luminance(t.get_color()) < 0.6 \
+                    and not t.get_path_effects() and t.get_gid() != "no-halo":
+                t.set_path_effects(halo)
+    # A released figure (see release_figure) has a bare canvas; Agg measures text identically for all of them.
+    renderer = FigureCanvasAgg(fig).get_renderer() if not hasattr(fig.canvas, "get_renderer") \
+        else fig.canvas.get_renderer()
+    fig_w, fig_h = fig.bbox.width, fig.bbox.height
+    grown = [_wrap_to(ax.title, 1.06 * ax.get_window_extent(renderer).width, renderer) for ax in fig.axes]
+    title = fig._suptitle
+    if title is None:
+        return
+    _wrap_to(title, 0.94 * fig_w, renderer)
+    title.set_va("top")
+    title.set_y(1.0 - 0.10 * fig.dpi / fig_h)
+    # Keep clear air between the figure title and the top row of panel titles.
+    floor = title.get_window_extent(renderer).y0 - 0.12 * fig.dpi
+    tops = []
+    for ax in fig.axes:
+        items = [ax.title] if ax.title.get_text() else []
+        tops.append(max([i.get_window_extent(renderer).y1 for i in items] or [ax.get_window_extent(renderer).y1]))
+    excess = max(tops) - floor
+    if excess > 0 or (max(tops) < floor - 0.05 * fig_h):
+        fig.subplots_adjust(top=fig.subplotpars.top - max(excess, -0.12 * fig_h) / fig_h)
+
+
+def _note_below(ax: "plt.Axes", text: str, *, edge: str = "#8e44ad", face: str = "#f7f3fa",
+                dy: float = -0.17, fontsize: float = 8.4) -> None:
+    """A boxed reading *under* a panel — verdicts belong beside the evidence, never on top of it."""
+    ax.text(0.0, dy, text, transform=ax.transAxes, ha="left", va="top", fontsize=fontsize, linespacing=1.45,
+            bbox=dict(boxstyle="round,pad=0.55", fc=face, ec=edge, lw=0.9))
+
+
+def _cycle_arrows(ax: "plt.Axes", xs, ys) -> None:
+    """The two hops of a three-state "V" cycle: down into the middle box, up out of it, clear of the boxes."""
+    for start, end in (((xs[0] + 0.02, ys[0] - 0.11), (xs[1] - 0.06, ys[1] + 0.13)),
+                       ((xs[1] + 0.06, ys[1] + 0.13), (xs[2] - 0.02, ys[2] - 0.11))):
+        ax.annotate("", xy=end, xytext=start,
+                    arrowprops=dict(arrowstyle="-|>", mutation_scale=16, color="0.4", lw=1.8))
+
+
+def _split_panel(ax: "plt.Axes") -> tuple["plt.Axes", "plt.Axes"]:
+    """Replace one panel by two stacked ones sharing x — the honest form of "two quantities, one abscissa".
+
+    Used where a figure would otherwise need a second y-scale: where two scales meet on one plot is an
+    arbitrary choice, so any crossing the reader sees there means nothing.
+    """
+    fig, spec = ax.figure, ax.get_subplotspec().subgridspec(2, 1, hspace=0.12)
+    ax.remove()
+    top = fig.add_subplot(spec[0])
+    bottom = fig.add_subplot(spec[1], sharex=top)
+    top.tick_params(axis="x", labelbottom=False, length=0)
+    return top, bottom
+
+
+def _end_labels(ax: "plt.Axes", x: float, items: list[tuple], *, fontsize: float = 8.4,
+                gap_pt: float = 11.0) -> None:
+    """Name lines at their right-hand ends, spread apart where the ends converge.
+
+    ``items`` is ``[(y, text, colour)]``. A displaced label keeps a thin leader back to its line's end. Call
+    after the axes limits and the figure margins are final — the spreading is done in screen space.
+    """
+    to_pt = 72.0 / ax.figure.dpi
+    rows = sorted((ax.transData.transform((x, y))[1] * to_pt, y, text, color) for y, text, color in items)
+    ys = [r[0] for r in rows]
+    for _ in range(200):                                    # relax neighbours to at least gap_pt apart
+        moved = False
+        for i in range(len(ys) - 1):
+            short = gap_pt - (ys[i + 1] - ys[i])
+            if short > 1e-3:
+                ys[i] -= 0.5 * short
+                ys[i + 1] += 0.5 * short
+                moved = True
+        if not moved:
+            break
+    for y_pt, (y0_pt, y, text, color) in zip(ys, rows):
+        shifted = abs(y_pt - y0_pt) > 1.5
+        ax.annotate(text, (x, y), textcoords="offset points", xytext=(16 if shifted else 5, y_pt - y0_pt),
+                    va="center", ha="left", fontsize=fontsize, color=color, fontweight="bold",
+                    arrowprops=dict(arrowstyle="-", color=color, lw=0.7, shrinkA=1, shrinkB=1)
+                    if shifted else None)
+
+
 def _hardness_label(HV: float, HRC: float) -> str:
     """Bar annotation: real Vickers + Rockwell-C (``off HRC`` where HRC is undefined)."""
     if np.isfinite(HRC):
@@ -62,7 +234,7 @@ def _hardness_label(HV: float, HRC: float) -> str:
 
 def plot_ttt(
     ax: "plt.Axes", ccurve: CCurve, n_pts: int = 400,
-    t_lim: tuple[float, float] = (0.1, 1e6), T_top: float = 880.0,
+    t_lim: tuple[float, float] = (0.03, 1e6), T_top: float = 880.0,
 ) -> "plt.Axes":
     """Draw the TTT C-curve (start + finish) with the A₁ ceiling, Mₛ floor, and nose.
 
@@ -89,16 +261,16 @@ def plot_ttt(
     ax.set_ylim(0.0, T_top)
 
     ax.axhline(ccurve.T_eq, color="0.4", ls=":", lw=1.2)
-    ax.axhline(ccurve.Ms, color="#3b6db5", ls=":", lw=1.2)
+    ax.axhline(ccurve.Ms, color=PHASE_COLORS["martensite"], ls=":", lw=1.2)
     ax.text(t_lim[0] * 1.3, ccurve.T_eq + 6, "A₁", va="bottom", ha="left",
             color="0.3", fontsize=9)
     ax.text(t_lim[0] * 1.3, ccurve.Ms + 6, "Mₛ", va="bottom", ha="left",
-            color="#3b6db5", fontsize=9)
+            color=PHASE_COLORS["martensite"], fontsize=9)
 
     T_nose, t_nose = ccurve.nose(X=0.01)
     ax.plot([t_nose], [T_nose], "ko", ms=5)
     ax.annotate(f"nose\n{T_nose:.0f} °C, {t_nose:.1f} s", (t_nose, T_nose),
-                textcoords="offset points", xytext=(8, -26), fontsize=8, color="0.2")
+                textcoords="offset points", xytext=(-10, -2), ha="right", va="center", fontsize=8.5, color="0.2")
 
     ax.set_xlabel("time  (s)")
     ax.set_ylabel("temperature  (°C)")
@@ -127,7 +299,8 @@ def plot_cooling_paths(
                 label += f"  (~{r.formation_T:.0f} °C)"
         ax.plot(p.t[m], p.T[m], color=MEDIUM_COLORS.get(p.name, f"C{i}"),
                 lw=2.0, label=label)
-    ax.legend(loc="upper right", fontsize=8, framealpha=0.9)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2 if len(paths) == 1 else 3, fontsize=8.6,
+              frameon=False)
     return ax
 
 
@@ -149,6 +322,8 @@ def plot_microstructure_bars(
     bottom = np.zeros(len(names))
     for phase in order:
         vals = np.array([r.fractions()[phase] for r in results])
+        if vals.max() < 5e-3:                       # nothing visible to draw — keep it out of the legend
+            continue
         ax.bar(x, vals, bottom=bottom, color=PHASE_COLORS[phase],
                label=PHASE_LABELS[phase], width=0.7, edgecolor="white", linewidth=0.5)
         bottom += vals
@@ -163,7 +338,7 @@ def plot_microstructure_bars(
     ax.set_ylim(0, 1.18)
     ax.set_ylabel("mass fraction")
     ax.set_xlabel("quench medium")
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.32), ncol=4, fontsize=8,
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.30), ncol=4, fontsize=8.6,
               frameon=False)
     return ax
 
@@ -221,8 +396,8 @@ def microstructure_schematic(
                            for p in present],
                   loc="upper center", bbox_to_anchor=(0.5, -0.05), ncol=4,
                   fontsize=7.5, frameon=False)
-    ax.text(0.5, -0.16, "schematic — areas ∝ phase fractions; shapes illustrative (not a grain simulation)",
-            transform=ax.transAxes, ha="center", va="top", fontsize=6.8, color="0.45")
+    ax.text(0.5, -0.15, "schematic — areas ∝ phase fractions;\nshapes illustrative (not a grain simulation)",
+            transform=ax.transAxes, ha="center", va="top", fontsize=8.0, color="0.45")
     return ax
 
 
@@ -233,6 +408,7 @@ STEEL_COLORS = {
 }
 
 
+@house_style
 def jominy_hardness_figure(
     curves: dict[str, JominyHardness],
     references: dict[str, tuple] | None = None,
@@ -264,7 +440,7 @@ def jominy_hardness_figure(
             last = dist_mm[finite][-1]
             ax.annotate(f"{label} → soft ferrite-pearlite\n(off HRC scale, < {RELIABLE_HRC_MIN:.0f} HRC)",
                         (last, h.HRC[finite][-1]), textcoords="offset points",
-                        xytext=(6, -28), fontsize=8, color=color,
+                        xytext=(14, 34), fontsize=8.5, color=color,
                         arrowprops=dict(arrowstyle="->", color=color, lw=1.0))
 
     if references:
@@ -274,20 +450,21 @@ def jominy_hardness_figure(
                     label=f"{label} (published)")
 
     ax.axhline(RELIABLE_HRC_MIN, color="0.7", ls=":", lw=1.0)
-    ax.text(ax.get_xlim()[1], RELIABLE_HRC_MIN + 0.4, "HRC scale floor (~20)",
-            va="bottom", ha="right", fontsize=8, color="0.5")
+    ax.text(0.3, RELIABLE_HRC_MIN + 0.4, "HRC scale floor (~20)",
+            va="bottom", ha="left", fontsize=8, color="0.5")
 
     ax.set_xlabel("distance from quenched end  (mm)")
     ax.set_ylabel("hardness  (HRC)")
-    ax.set_ylim(RELIABLE_HRC_MIN - 2.0, 66.0)
+    ax.set_ylim(RELIABLE_HRC_MIN - 2.0, 68.0)
     ax.set_xlim(left=0.0)
     ax.grid(True, alpha=0.25)
-    ax.legend(loc="upper right", fontsize=9, framealpha=0.9)
+    ax.legend(loc="upper right", ncol=2, fontsize=9, framealpha=0.9)
     ax.set_title(title, fontsize=12, fontweight="bold")
     fig.tight_layout()
     return fig
 
 
+@house_style
 def tempered_jominy_figure(
     as_quenched: dict[str, JominyHardness],
     tempered: dict[str, JominyHardness],
@@ -331,27 +508,29 @@ def tempered_jominy_figure(
                 arrowprops=dict(arrowstyle="->", color="0.4", lw=1.0))
     ax.annotate("far end (ferrite-pearlite):\ntemper-inert — curves coincide",
                 (d_mm[-1], as_quenched[any_label].HV[-1]),
-                xytext=(d_mm[-1] - 9.0, as_quenched[any_label].HV[-1] + 130.0),
+                xytext=(d_mm[-1] - 9.0, as_quenched[any_label].HV[-1] - 95.0),
                 fontsize=8.5, color="0.25", ha="left",
                 arrowprops=dict(arrowstyle="->", color="0.4", lw=1.0))
 
     # A faint HRC reference: the E140 scale floor in HV (below it, HRC is undefined).
     floor_HV = rockwell_c_to_vickers(RELIABLE_HRC_MIN)
     ax.axhline(floor_HV, color="0.7", ls=":", lw=1.0)
-    ax.text(ax.get_xlim()[1], floor_HV + 4.0, f"~{RELIABLE_HRC_MIN:.0f} HRC (E140 floor)",
-            va="bottom", ha="right", fontsize=8, color="0.5")
+    ax.text(0.3, floor_HV - 5.0, f"~{RELIABLE_HRC_MIN:.0f} HRC (E140 floor)",
+            va="top", ha="left", fontsize=8, color="0.5")
 
     ax.set_xlabel("distance from quenched end  (mm)")
     ax.set_ylabel("hardness  (HV)")
     ax.set_xlim(left=0.0)
     ax.set_ylim(bottom=0.0)
     ax.grid(True, alpha=0.25)
-    ax.legend(loc="upper right", fontsize=9, framealpha=0.9)
+    ax.set_ylim(top=1.18 * max(float(np.max(h.HV)) for h in as_quenched.values()))
+    ax.legend(loc="upper right", ncol=2, fontsize=9, framealpha=0.9)
     ax.set_title(title, fontsize=12, fontweight="bold")
     fig.tight_layout()
     return fig
 
 
+@house_style
 def carburize_figure(
     profile: CarburizedProfile,
     traverse: CarburizedTraverse,
@@ -376,13 +555,13 @@ def carburize_figure(
     """
     depth_mm = traverse.depth * 1000.0
     fig, (ax_c, ax_phase, ax_h) = plt.subplots(
-        3, 1, figsize=(9, 10), sharex=True,
+        3, 1, figsize=(10, 9.4), sharex=True,
         gridspec_kw={"height_ratios": [1.0, 1.0, 1.1]},
     )
 
     # -- panel 1: carbon profile + erfc overlay + case-depth marker -------------- #
     pdepth_mm = profile.x * 1000.0
-    ax_c.plot(pdepth_mm, profile.C, "-", color="#3b6db5", lw=2.2, label="numeric  C(x)")
+    ax_c.plot(pdepth_mm, profile.C, "-", color=PHASE_COLORS["martensite"], lw=2.2, label="numeric  C(x)")
     ax_c.plot(pdepth_mm, profile.erfc_profile(), "k--", lw=1.4, label="analytic  erfc")
     ax_c.axhline(profile.C_core, color="0.6", ls=":", lw=1.0)
     ecd = profile.case_depth() * 1000.0
@@ -412,26 +591,26 @@ def carburize_figure(
     )
     ax_phase.set_ylabel("mass fraction")
     ax_phase.set_ylim(0.0, 1.0)
-    ax_phase.legend(loc="lower right", fontsize=8, ncol=2, framealpha=0.9)
+    ax_phase.set_xlim(depth_mm[0], depth_mm[-1])
+    ax_phase.legend(loc="lower right", fontsize=8.5, ncol=3, framealpha=0.95)
 
     # -- panel 3: hardness traverse (potential vs as-quenched) + published band -- #
     pot_hrc = traverse.HRC
     aq_hrc = vickers_to_rockwell_c_safe(traverse.HV_as_quenched)
     fp, fa = np.isfinite(pot_hrc), np.isfinite(aq_hrc)
-    ax_h.plot(depth_mm[fp], pot_hrc[fp], "-o", color="#b03a2e", ms=3.5, lw=2.2,
+    ax_h.plot(depth_mm[fp], pot_hrc[fp], "-", color="#b03a2e", lw=2.4,
               label="martensite potential (case as designed)")
     ax_h.plot(depth_mm[fa], aq_hrc[fa], "--", color="#7d3c98", lw=1.8,
               label="as-quenched (incl. retained γ)")
     lo, hi = surface_hardness_band
     ax_h.axhspan(lo, hi, color="0.7", alpha=0.35)
-    ax_h.text(depth_mm[-1], 0.5 * (lo + hi), "published\nsurface band", ha="right",
-              va="center", fontsize=7.5, color="0.35")
+    ax_h.text(depth_mm[-1] * 0.99, 0.5 * (lo + hi), "published surface-hardness band", ha="right",
+              va="center", fontsize=8.5, color="0.35")
     ax_h.set_ylabel("hardness  (HRC)")
     ax_h.set_xlabel("depth from surface  (mm)")
     ax_h.set_ylim(RELIABLE_HRC_MIN, 68.0)
-    ax_h.set_xlim(left=0.0)
     ax_h.grid(True, alpha=0.25)
-    ax_h.legend(loc="upper right", fontsize=8.5, framealpha=0.9)
+    ax_h.legend(loc="lower right", fontsize=8.5, framealpha=0.9)
 
     fig.suptitle(title, fontsize=12.5, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.97))
@@ -458,6 +637,7 @@ EQ_PHASE_LABELS = {
 }
 
 
+@house_style
 def calphad_figure(binary: dict, alloy: dict | None = None) -> "plt.Figure":
     """The banked **Phase-4 artifact**: real thermodynamics vs the parametrised diagram.
 
@@ -504,8 +684,8 @@ def calphad_figure(binary: dict, alloy: dict | None = None) -> "plt.Figure":
     imax = int(np.argmax(a3_lin - a3_cal))
     ax_d.annotate(f"chord high by {a3_lin[imax] - a3_cal[imax]:.0f} °C",
                   (carbon[imax], 0.5 * (a3_lin[imax] + a3_cal[imax])),
-                  textcoords="offset points", xytext=(12, 0), fontsize=9,
-                  color="#7b241c", va="center")
+                  textcoords="offset points", xytext=(64, 34), fontsize=9,
+                  color="#7b241c", va="center", arrowprops=dict(arrowstyle="-", color="#7b241c", lw=0.9))
     ax_d.set_xlabel("carbon  (wt %)")
     ax_d.set_ylabel("temperature  (°C)")
     ax_d.set_xlim(left=0.0)
@@ -522,7 +702,7 @@ def calphad_figure(binary: dict, alloy: dict | None = None) -> "plt.Figure":
         ax_a.stackplot(T, *[np.asarray(alloy["fractions"][p]) for p in order],
                        colors=[EQ_PHASE_COLORS[p] for p in order],
                        labels=[EQ_PHASE_LABELS[p] for p in order])
-        for boundary, name, col in ((alloy["A1"], "A₁", "#444"), (alloy["A3"], "A₃", "#444")):
+        for boundary, name, col in ((alloy["A1"], "A₁", "#333333"), (alloy["A3"], "A₃", "#333333")):
             ax_a.axvline(boundary, color=col, ls=":", lw=1.2)
             ax_a.text(boundary, 1.02, f"{name}\n{boundary:.0f} °C", ha="center",
                       va="bottom", fontsize=8, color=col)
@@ -533,16 +713,17 @@ def calphad_figure(binary: dict, alloy: dict | None = None) -> "plt.Figure":
         ax_a.set_ylabel("mass fraction")
         ax_a.set_ylim(0.0, 1.12)
         ax_a.set_xlim(T.min(), T.max())
-        ax_a.legend(loc="center left", fontsize=8, framealpha=0.9)
+        ax_a.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=3, fontsize=8.6, frameon=False)
         ax_a.set_title(f"{alloy['label']} equilibrium phases (CALPHAD) — fe_c cannot reach this",
                        fontsize=11)
 
-    fig.suptitle("Phase 4: CALPHAD thermodynamics vs the parametrised Fe-C diagram",
+    fig.suptitle("CALPHAD thermodynamics vs the parametrised Fe-C diagram",
                  fontsize=13, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     return fig
 
 
+@house_style
 def sweep_comparison_figure(
     grid: list[list],
     title: str = "Experimentation surface: composition × cooling rate (hardenability, side by side)",
@@ -579,7 +760,7 @@ def sweep_comparison_figure(
         1, 2, figsize=(13, 6), gridspec_kw={"width_ratios": [1.3, 1.0]})
 
     # -- left: martensite fraction vs cooling rate, one line per steel -------------- #
-    palette = ["#c0392b", "#7d3c98", "#2471a3", "#1e8449", "#e67e22"]
+    palette = ["#c0392b", "#7d3c98", "#2471a3", "#1a9e85", "#d68910"]
     for i, row in enumerate(grid):
         color = STEEL_COLORS.get(steels[i].label(), palette[i % len(palette)])
         Vr = np.array([o.Vr for o in row])
@@ -605,18 +786,17 @@ def sweep_comparison_figure(
     HRC = np.array([[o.HRC for o in row] for row in grid])
     HV = np.array([[o.HV for o in row] for row in grid])
     masked = np.ma.masked_invalid(HRC)
-    cmap = plt.get_cmap("inferno").copy()
-    cmap.set_bad("0.85")                                    # off-scale (soft) → light grey
-    im = ax_heat.imshow(masked, cmap=cmap, aspect="auto", vmin=20.0, vmax=66.0,
+    im = ax_heat.imshow(masked, cmap=HARDNESS_CMAP,         # off-scale (soft) → light grey
+                        aspect="auto", vmin=20.0, vmax=66.0,
                         origin="upper")
     for i in range(n_steel):
         for j in range(n_media):
             if np.isfinite(HRC[i, j]):
-                txt, tcol = f"{HRC[i, j]:.0f}\nHRC", ("white" if HRC[i, j] < 48 else "black")
+                txt, tcol = f"{HRC[i, j]:.0f}\nHRC", ("white" if HRC[i, j] > 38 else "#10233d")
             else:
                 txt, tcol = f"soft\n{HV[i, j]:.0f}HV", "0.25"
-            ax_heat.text(j, i, txt, ha="center", va="center", fontsize=8.5,
-                         color=tcol, fontweight="bold")
+            ax_heat.text(j, i, txt, ha="center", va="center", fontsize=9.5,
+                         color=tcol, fontweight="bold", gid="no-halo")
     ax_heat.set_xticks(range(n_media))
     ax_heat.set_xticklabels([str(m) for m in media])
     ax_heat.set_yticks(range(n_steel))
@@ -631,6 +811,7 @@ def sweep_comparison_figure(
     return fig
 
 
+@house_style
 def design_figure(result, grid, title=None) -> "plt.Figure":
     """The banked **inverse-design artifact**: target a hardness, see the recipes that meet it.
 
@@ -670,9 +851,7 @@ def design_figure(result, grid, title=None) -> "plt.Figure":
     # -- left: the as-quenched hardness map, cells judged against the target band ---- #
     HRC = np.array([[o.HRC for o in row] for row in grid])
     HV = np.array([[o.HV for o in row] for row in grid])
-    cmap = plt.get_cmap("inferno").copy()
-    cmap.set_bad("0.85")
-    im = ax_map.imshow(np.ma.masked_invalid(HRC), cmap=cmap, aspect="auto",
+    im = ax_map.imshow(np.ma.masked_invalid(HRC), cmap=HARDNESS_CMAP, aspect="auto",
                        vmin=20.0, vmax=66.0, origin="upper")
     for i in range(n_steel):
         for j in range(n_media):
@@ -680,19 +859,19 @@ def design_figure(result, grid, title=None) -> "plt.Figure":
             r = recipe_at.get(key)
             if np.isfinite(HRC[i, j]):
                 base = f"{HRC[i, j]:.0f} HRC"
-                tcol = "white" if HRC[i, j] < 48 else "black"
+                tcol = "white" if HRC[i, j] > 38 else "#10233d"
             else:
                 base, tcol = f"soft\n{HV[i, j]:.0f}HV", "0.25"
             # Annotate feasible cells with how they get there (as-quenched vs +temper).
             if r is not None and r.tempered:
                 base += f"\n→{r.HRC:.0f} (+temper)"
-            ax_map.text(j, i, base, ha="center", va="center", fontsize=8.2,
-                        color=tcol, fontweight="bold")
+            ax_map.text(j, i, base, ha="center", va="center", fontsize=8.8,
+                        color=tcol, fontweight="bold", gid="no-halo")
             if r is not None:
                 # solid border = as-quenched-in-band; dashed = reaches band only via tempering.
                 ls = "--" if r.tempered else "-"
                 ax_map.add_patch(plt.Rectangle(
-                    (j - 0.5, i - 0.5), 1, 1, fill=False, edgecolor="#1e8449",
+                    (j - 0.46, i - 0.46), 0.92, 0.92, fill=False, edgecolor="#f2a600",
                     lw=2.4, ls=ls, zorder=4))
     if rec is not None:
         ri = steels.index(next(s for s in steels if s.label() == rec.steel.label()))
@@ -705,7 +884,7 @@ def design_figure(result, grid, title=None) -> "plt.Figure":
     ax_map.set_xlabel("quench medium  (slow → fast)")
     ax_map.set_ylabel("steel")
     cb = fig.colorbar(im, ax=ax_map, label="as-quenched hardness (HRC)", fraction=0.046, pad=0.04)
-    cb.ax.axhspan(band_HRC[0], band_HRC[1], color="#1e8449", alpha=0.35)   # the target band
+    cb.ax.axhspan(band_HRC[0], band_HRC[1], color=GOOD_COLOR, alpha=0.35)   # the target band
     ax_map.set_title("feasibility map  (□ feasible, ┄ via temper, ★ recommended)", fontsize=10.5)
 
     # -- right: the feasible recipes, cost-ranked (the recommendation) -------------- #
@@ -718,18 +897,20 @@ def design_figure(result, grid, title=None) -> "plt.Figure":
         recipes = list(result.recipes)                       # already cost-sorted (cheapest first)
         y = np.arange(len(recipes))[::-1]                    # recommended at the TOP
         costs = [r.cost for r in recipes]
-        colors = ["#1e8449" if r.lumped_valid else "#e67e22" for r in recipes]
-        ax_rank.barh(y, costs, color=colors, edgecolor="0.2", height=0.62)
+        colors = [GOOD_COLOR if r.lumped_valid else "#e08a1e" for r in recipes]
+        ax_rank.barh(y + 0.13, costs, color=colors, height=0.34)
         for yi, r in zip(y, recipes):
             flag = "" if r.lumped_valid else "  ⚠ 0-D stretched"
             tag = "★ " if r is rec else ""
-            ax_rank.text(0.02, yi, f"{tag}{r.label()}", va="center", ha="left", fontsize=8.6,
+            ax_rank.text(0.0, yi + 0.33, f"{tag}{r.label()}", va="bottom", ha="left", fontsize=9.0,
                          fontweight="bold" if r is rec else "normal")
-            ax_rank.text(r.cost, yi, f"  {r.HRC:.0f} HRC{flag}", va="center", ha="left", fontsize=8.2)
+            ax_rank.text(r.cost, yi + 0.13, f"  {r.HRC:.0f} HRC{flag}", va="center", ha="left", fontsize=8.6)
         ax_rank.set_yticks([])
-        ax_rank.set_xlim(0, max(costs) * 1.45)
-        ax_rank.set_xlabel("relative cost  (leaner alloy + milder quench ⇒ lower — convenience, not validated)")
-        ax_rank.set_title("feasible recipes, cheapest first  (green = 0-D valid, orange = stretched)",
+        ax_rank.spines["left"].set_visible(False)
+        ax_rank.set_ylim(-0.4, max(len(recipes), 3) - 0.2)
+        ax_rank.set_xlim(0, max(costs) * 1.4)
+        ax_rank.set_xlabel("relative cost  (a sorting convenience, not a validated cost model)")
+        ax_rank.set_title("feasible recipes, cheapest first  (teal = 0-D valid, orange = stretched)",
                           fontsize=10.5)
 
     head = title or (f"Inverse design: reach {result.target_HV:.0f} ± {result.tol_HV:.0f} HV "
@@ -748,6 +929,7 @@ def _safe_hrc(HV: float) -> float:
     return hrc if np.isfinite(hrc) else RELIABLE_HRC_MIN
 
 
+@house_style
 def four_curves_figure(
     ccurve: CCurve, paths: list[CoolingPath], results: list[TransformResult],
     hardness: list[tuple[float, float]] | None = None,
@@ -778,6 +960,7 @@ def four_curves_figure(
     return fig
 
 
+@house_style
 def single_steel_figure(
     ccurve: CCurve, path: CoolingPath, result: TransformResult, *,
     ttt_title: str | None = None, schematic_title: str | None = None, seed: int = 0,
@@ -812,6 +995,7 @@ YIELD_COLOR = "#1f4e79"          # deep blue — yield strength (rises as grain 
 DBTT_COLOR = "#c0392b"           # red — DBTT (falls as grain refines; the co-benefit)
 
 
+@house_style
 def grain_figure(
     fine: GrainProperties, coarse: GrainProperties, C: float, comp: dict, *,
     name: str = "", d_um_range: tuple[float, float] = (3.0, 120.0),
@@ -846,7 +1030,9 @@ def grain_figure(
     cited Pickering signs — a demonstration, not a benchmark with teeth (those are 5a's holdout).
     """
     fp = fine.f_pearlite                                       # same steel ⇒ same equilibrium pearlite
-    fig, (ax_co, ax_lever, ax_over) = plt.subplots(1, 3, figsize=(17, 5.4))
+    fig, (ax_co, ax_lever, ax_over) = plt.subplots(1, 3, figsize=(17, 6.0))
+    ax_co, ax_T = _split_panel(ax_co)
+    ax_over, ax_o2 = _split_panel(ax_over)
 
     # -- panel A: the co-benefit — yield ↑ & DBTT ↓ vs d^(−½) --------------------- #
     d = np.linspace(d_um_range[1], d_um_range[0], n)          # coarse → fine (left → right)
@@ -855,10 +1041,9 @@ def grain_figure(
     dbt = np.array([grain.cottrell_petch_dbtt_C(di, comp=comp, f_pearlite=fp) for di in d])
 
     ax_co.plot(inv_sqrt, yld, color=YIELD_COLOR, lw=2.4)
-    ax_co.set_xlabel("ferrite grain size  d$^{-1/2}$  (mm$^{-1/2}$)   →  finer grain")
+    ax_T.set_xlabel("ferrite grain size  d$^{-1/2}$  (mm$^{-1/2}$)   →  finer grain")
     ax_co.set_ylabel("yield strength  σ$_y$  (MPa)", color=YIELD_COLOR)
     ax_co.tick_params(axis="y", labelcolor=YIELD_COLOR)
-    ax_T = ax_co.twinx()
     ax_T.plot(inv_sqrt, dbt, color=DBTT_COLOR, lw=2.4, ls="--")
     ax_T.set_ylabel("DBTT  (°C)", color=DBTT_COLOR)
     ax_T.tick_params(axis="y", labelcolor=DBTT_COLOR)
@@ -887,7 +1072,7 @@ def grain_figure(
 
     ax_lever.plot([y0], [T0], "ko", ms=8, zorder=6)
     ax_lever.annotate("coarse-grain\nbaseline", (y0, T0), textcoords="offset points",
-                      xytext=(-10, 8), ha="right", fontsize=8.5, color="0.2")
+                      xytext=(-9, 0), ha="right", va="center", fontsize=8.5, color="0.2")
     arrows = [
         (grain_pt, DBTT_COLOR, "refine grain", "tougher (DBTT ↓)"),
         (pearl_pt, "#e67e22", "add pearlite", "brittle (DBTT ↑)"),
@@ -901,10 +1086,10 @@ def grain_figure(
                           xytext=(8, 0), va="center", fontsize=8.2, color=col)
     # Headroom so the right-hand arrow labels (at the target yield) are not clipped.
     span = max(fine.yield_MPa - y0, 1.0)
-    ax_lever.set_xlim(y0 - 0.10 * span, fine.yield_MPa + 0.65 * span)
+    ax_lever.set_xlim(y0 - 0.55 * span, fine.yield_MPa + 0.65 * span)
     ax_lever.axvline(fine.yield_MPa, color="0.8", ls=":", lw=1.2)
-    ax_lever.text(fine.yield_MPa, ax_lever.get_ylim()[1], "same yield,\nthree ways",
-                  ha="center", va="top", fontsize=8, color="0.45")
+    ax_lever.text(fine.yield_MPa, 0.5 * (si_pt[1] + grain_pt[1]), "same yield,\nthree ways  ",
+                  ha="right", va="center", fontsize=8.5, color="0.45")
     ax_lever.axhline(0.0, color="0.7", ls=":", lw=1.0)
     ax_lever.set_xlabel("yield strength  σ$_y$  (MPa)")
     ax_lever.set_ylabel("DBTT  (°C)")
@@ -919,10 +1104,9 @@ def grain_figure(
     dbt_o = np.array([g.dbtt_C for g in gps])
 
     ax_over.plot(Ts, yld_o, color=YIELD_COLOR, lw=2.4)
-    ax_over.set_xlabel(f"austenitizing temperature  (°C, {t_hours:.0f} h hold)   →  hotter")
+    ax_o2.set_xlabel(f"austenitizing temperature  (°C, {t_hours:.0f} h hold)   →  hotter")
     ax_over.set_ylabel("yield strength  σ$_y$  (MPa)", color=YIELD_COLOR)
     ax_over.tick_params(axis="y", labelcolor=YIELD_COLOR)
-    ax_o2 = ax_over.twinx()
     ax_o2.plot(Ts, dbt_o, color=DBTT_COLOR, lw=2.4, ls="--")
     ax_o2.set_ylabel("DBTT  (°C)", color=DBTT_COLOR)
     ax_o2.tick_params(axis="y", labelcolor=DBTT_COLOR)
@@ -935,7 +1119,7 @@ def grain_figure(
 
     label = f"{name}  " if name else ""
     fig.suptitle(
-        f"Phase 5c — {label}grain refinement: the lone strength-AND-toughness lever "
+        f"{label}grain refinement: the lone strength-AND-toughness lever "
         f"(σ$_y$ ↑ with DBTT ↓)",
         fontsize=13, fontweight="bold",
     )
@@ -948,6 +1132,7 @@ PAGS_COLOR = "#c79a3a"           # amber — prior-austenite grain (the coarser 
 FERRITE_COLOR = "#3a7d5d"        # green — ferrite grain (the product the 5b laws act on)
 
 
+@house_style
 def grain_interactive_figure(
     gp: GrainProperties, C: float, comp: dict, *,
     name: str = "", t_hours: float = 1.0, T_range: tuple[float, float] = (850.0, 1250.0),
@@ -986,7 +1171,8 @@ def grain_interactive_figure(
     dbt = np.array([g.dbtt_C for g in gps])
     T_now = gp.austenitizing_T
 
-    fig, (ax_grain, ax_prop) = plt.subplots(1, 2, figsize=(14, 5.4))
+    fig, (ax_grain, ax_prop) = plt.subplots(1, 2, figsize=(14, 6.0))
+    ax_prop, ax_T = _split_panel(ax_prop)
 
     # -- left: grain growth (5a kinetics) — the new length scale ------------------ #
     ax_grain.plot(Ts, pags, color=PAGS_COLOR, lw=2.4, label="prior-austenite grain (PAGS)")
@@ -1008,10 +1194,12 @@ def grain_interactive_figure(
     ax_prop.plot(Ts, yld, color=YIELD_COLOR, lw=2.4)
     ax_prop.axvline(T_now, color="0.6", ls=":", lw=1.2)
     ax_prop.plot([T_now], [gp.yield_MPa], "o", color=YIELD_COLOR, ms=8, zorder=5)
-    ax_prop.set_xlabel(f"austenitizing temperature  (°C, {t_hours:g} h hold)   →  hotter")
+    ax_T.set_xlabel(f"austenitizing temperature  (°C, {t_hours:g} h hold)   →  hotter")
     ax_prop.set_ylabel("yield strength  σ$_y$  (MPa)", color=YIELD_COLOR)
     ax_prop.tick_params(axis="y", labelcolor=YIELD_COLOR)
-    ax_T = ax_prop.twinx()
+    ax_T.axvline(T_now, color="0.6", ls=":", lw=1.2)
+    ax_prop.annotate(f"{gp.yield_MPa:.0f} MPa", (T_now, gp.yield_MPa), textcoords="offset points", xytext=(9, 6),
+                     fontsize=9, color=YIELD_COLOR)
     ax_T.plot(Ts, dbt, color=DBTT_COLOR, lw=2.4, ls="--")
     ax_T.plot([T_now], [gp.dbtt_C], "s", color=DBTT_COLOR, ms=8, zorder=5)
     ax_T.set_ylabel("DBTT  (°C)", color=DBTT_COLOR)
@@ -1026,7 +1214,7 @@ def grain_interactive_figure(
 
     label = f"{name}  " if name else ""
     fig.suptitle(
-        f"Phase 5 — {label}grain refinement is the lone strength-AND-toughness lever "
+        f"{label}grain refinement is the lone strength-AND-toughness lever "
         f"(refine ⇒ σ$_y$ ↑ and DBTT ↓)",
         fontsize=13, fontweight="bold",
     )
@@ -1178,13 +1366,14 @@ def grain_voronoi_swatch(
     readout = f"d = {d_um:.0f} µm   ·   ASTM G {G:.1f}   ·   {n} grains"
     ax.set_title(f"{title}\n{readout}" if title else readout, fontsize=10.5)
     if caption:
-        ax.text(0.5, -0.06,
-                "idealized equiaxed Voronoi — grains/area ∝ ASTM Nₐ(d); shapes & size-spread "
-                "decorative (not a micrograph)",
-                transform=ax.transAxes, ha="center", va="top", fontsize=6.8, color="0.45")
+        ax.text(0.5, -0.03,
+                "idealized Voronoi, not a micrograph — grains per area follow ASTM Nₐ(d);\n"
+                "shapes and size-spread are decorative",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8.0, color="0.45")
     return ax
 
 
+@house_style
 def grain_swatch_figure(
     d_um: float, *, window_um: float | None = None, name: str = "", seed: int = 0,
     title: str | None = None,
@@ -1204,6 +1393,7 @@ def grain_swatch_figure(
     return fig
 
 
+@house_style
 def grain_morphology_figure(
     fine: GrainProperties, coarse: GrainProperties, *, name: str = "", seed: int = 0,
     window_um: float | None = None,
@@ -1231,10 +1421,11 @@ def grain_morphology_figure(
         f"coarsens the grain (fewer, larger grains)",
         fontsize=13, fontweight="bold",
     )
-    fig.tight_layout(rect=(0, 0.02, 1, 0.95))
+    fig.tight_layout(rect=(0, 0.07, 1, 0.95))
     return fig
 
 
+@house_style
 def ideal_diameter_figure(d):
     """The Phase-6c artifact: the critical-diameter (D_c) / measured-Jominy cross-check.
 
@@ -1258,7 +1449,7 @@ def ideal_diameter_figure(d):
     # Role palette: the anchor (calibration) set apart from the teeth and the documented edge.
     ROLE_COLOR = {"anchor": "#9aa0a6", "teeth": PHASE_COLORS["bainite"], "edge": PHASE_COLORS["pearlite"]}
     GRADE_COLOR = {"1045": PHASE_COLORS["pearlite"], "8620": "#2e8b57",
-                   "4140": PHASE_COLORS["martensite"], "4340": "#6c3fb5"}
+                   "4140": PHASE_COLORS["martensite"], "4340": "#8b5cd6"}
 
     fig, (ax_di, ax_j) = plt.subplots(1, 2, figsize=(13.5, 5.6))
     order = d.order
@@ -1280,11 +1471,12 @@ def ideal_diameter_figure(d):
         ax_di.plot(mdi, i, "D", ms=11, color=color, mec="0.15", mew=1.0, zorder=5)
         ax_di.annotate(f"  model {m.Dc_mm:.0f} mm — {cc.verdict}" if np.isfinite(m.Dc_mm)
                        else "  model off-scale", (mdi, i), textcoords="offset points",
-                       xytext=(6, 9), fontsize=8.0, color="0.2")
+                       xytext=(6 if m.Dc_mm < 0.55 * x_right else -4, 15), va="center",
+                       ha="left" if m.Dc_mm < 0.55 * x_right else "right", fontsize=8.6, color="0.2")
     ax_di.axvline(DC_MAX_MM, color="0.5", ls=":", lw=1.2)
-    ax_di.annotate("standard bar limit\n(EMJ p.29 J32 ≈ 142 mm)", (DC_MAX_MM, len(order) - 0.5),
-                   textcoords="offset points", xytext=(-6, -2), ha="right", va="top",
-                   fontsize=7.6, color="0.4")
+    ax_di.annotate("standard bar limit\n(EMJ p.29 J32 ≈ 142 mm)", (DC_MAX_MM, -0.5),
+                   textcoords="offset points", xytext=(-6, 2), ha="right", va="bottom",
+                   fontsize=8.0, color="0.4")
     ax_di.set_yticks(range(len(order)))
     ax_di.set_yticklabels([f"{n}\n({d.checks[n].role})" for n in order])
     ax_di.set_ylim(-0.6, len(order) - 0.4)
@@ -1314,14 +1506,15 @@ def ideal_diameter_figure(d):
     ax_j.legend(loc="upper right", fontsize=8.0, framealpha=0.9)
 
     fig.suptitle(
-        "Phase 6c — the critical-diameter (D_c) / measured-Jominy cross-check: absolute hardenability "
-        "depth, vs data the model never saw (benchmark MEASURED, not Grossmann-computed)",
+        "Critical diameter and Jominy cross-check: absolute hardenability depth against measured data "
+        "the model never saw",
         fontsize=12.0, fontweight="bold",
     )
     fig.subplots_adjust(left=0.075, right=0.985, top=0.88, bottom=0.11, wspace=0.20)
     return fig
 
 
+@house_style
 def bainite_figure(d):
     """The Phase-6b artifact: the bainite bay's **mechanism** (the teeth) and the cited C-curve.
 
@@ -1369,7 +1562,7 @@ def bainite_figure(d):
     for nose, col in ((d.pearlite_nose, PHASE_COLORS["pearlite"]), (d.bainite_nose, PHASE_COLORS["bainite"])):
         ax_ttt.plot([nose[1]], [nose[0]], "o", color=col, ms=6, mec="0.2")
     ax_ttt.axhline(d.bs_4140, color=PHASE_COLORS["bainite"], ls=":", lw=1.3)
-    ax_ttt.text(ax_ttt.get_xlim()[0], d.bs_4140 + 5, "  Bₛ (Steven–Haynes)", va="bottom", ha="left",
+    ax_ttt.text(0.985, d.bs_4140 + 4, "Bₛ (Steven–Haynes)", va="bottom", ha="right", transform=ax_ttt.get_yaxis_transform(),
                 color=PHASE_COLORS["bainite"], fontsize=8.5)
     ax_ttt.set_xscale("log")
     ax_ttt.set_xlabel("time  (s)")
@@ -1377,12 +1570,12 @@ def bainite_figure(d):
     ax_ttt.set_title("4140: the bainite reaction is real, but its nose sits near pearlite's", fontsize=10.5)
     ax_ttt.legend(loc="upper right", fontsize=9, framealpha=0.9)
     ax_ttt.annotate("absolute time scale unanchored\n(a demonstration parameter — §6)",
-                    (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom",
-                    fontsize=8, color="0.4", style="italic")
+                    (0.98, 0.03), xycoords="axes fraction", ha="right", va="bottom",
+                    fontsize=8.5, color="0.4", style="italic")
 
     fig.suptitle(
-        "Phase 6b — the cited bainite reaction & the bay's mechanism "
-        "(the bay itself is not realised in continuous cooling — see §6)",
+        "Why a bainite bay opens: the cited reaction and its mechanism "
+        "(the bay itself needs the competing-reaction model)",
         fontsize=12.5, fontweight="bold",
     )
     # Explicit margins (not tight_layout): the two log panels + long y-label otherwise trip
@@ -1426,11 +1619,13 @@ def _draw_competing_ccurves(ax, view, *, show_ferrite=True, t_lim=(0.1, 1e7)):
     ax.set_xscale("log")
     ax.set_xlim(*t_lim)
     ax.set_ylim(0.0, view.Ae3 + 30.0)
+    ax.grid(True, alpha=0.2)
     ax.set_xlabel("time  (s)")
     ax.set_ylabel("temperature  (°C)")
     return ax
 
 
+@house_style
 def unified_kv_figure(d):
     """The §19 artifact: the bainite bay **opened** in continuous cooling (the 6b deepening).
 
@@ -1452,7 +1647,7 @@ def unified_kv_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_bay, ax_nb) = plt.subplots(1, 2, figsize=(13.0, 5.6))
+    fig, (ax_bay, ax_nb) = plt.subplots(1, 2, figsize=(13.0, 6.4))
 
     # --- left: 4340, the bay opens, with three cooling paths threading it ----- #
     _draw_competing_ccurves(ax_bay, d.bay)
@@ -1463,31 +1658,33 @@ def unified_kv_figure(d):
                     lw=1.8, ls="--", alpha=0.9, label=f"{p.label} → {dom}")
     # Annotate the bay: the temperature gap between the bainite nose and the pearlite nose.
     t_mid = float(np.sqrt(d.bay.bainite_nose[1] * d.bay.pearlite_nose[1]))
-    ax_bay.annotate("the BAY\n(cool through here\n→ bainite)", (t_mid, d.bay.Bs - 70),
-                    ha="center", va="top", fontsize=8.5, color="0.25",
+    ax_bay.annotate("the bay — cool through\nhere → bainite", (t_mid, d.bay.bainite_nose[0]),
+                    xytext=(0.45, 0.5 * (d.bay.Ms + 25.0)), textcoords="data",
+                    arrowprops=dict(arrowstyle="-|>", color=PHASE_COLORS["bainite"], lw=1.2),
+                    ha="left", va="center", fontsize=8.8, color="0.25",
                     bbox=dict(boxstyle="round,pad=0.3", fc="#eef6f0", ec=PHASE_COLORS["bainite"], lw=1.0))
     ax_bay.set_title("4340: the bay opens — ferrite/pearlite pushed ~10³× right, bainite stays put",
                      fontsize=10.0)
-    ax_bay.legend(loc="upper right", fontsize=7.6, framealpha=0.92)
+    ax_bay.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2, fontsize=8.6, frameon=False)
 
     # --- right: 1080, no bay (the consistency contrast) ---------------------- #
     _draw_competing_ccurves(ax_nb, d.nobay, show_ferrite=False)
     ax_nb.set_title("1080: no bay — pearlite & bainite noses coincide (eutectoid, no ferrite)",
                     fontsize=10.0)
-    ax_nb.legend(loc="upper right", fontsize=8, framealpha=0.92)
+    ax_nb.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2, fontsize=8.6, frameon=False)
     ax_nb.annotate("the merged C-curve a fast quench\nmust outrun (the four-curves ladder)",
                    (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom",
                    fontsize=8, color="0.4", style="italic")
 
     fig.suptitle(
-        "§19 — the bainite bay, opened in continuous cooling (per-steel-anchored demonstrator; "
-        "the validated single-curve pipeline is untouched)",
+        "The bainite bay, opened in continuous cooling (a per-steel-anchored demonstrator)",
         fontsize=12.0, fontweight="bold",
     )
-    fig.subplots_adjust(left=0.065, right=0.98, top=0.89, bottom=0.11, wspace=0.2)
+    fig.subplots_adjust(left=0.065, right=0.98, top=0.89, bottom=0.22, wspace=0.2)
     return fig
 
 
+@house_style
 def austemper_figure(d):
     """The Phase-6d artifact: the atlas-anchored austempering hold, in three panels.
 
@@ -1506,7 +1703,7 @@ def austemper_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_ttt, ax_u, ax_hv) = plt.subplots(1, 3, figsize=(16.0, 5.2))
+    fig, (ax_ttt, ax_u, ax_hv) = plt.subplots(1, 3, figsize=(16.0, 5.9))
     h = d.hold
 
     # --- left: the anchored isothermal diagram + atlas points + the hold path --- #
@@ -1539,19 +1736,19 @@ def austemper_figure(d):
     ax_ttt.set_ylabel("temperature  (°C)")
     ax_ttt.set_ylim(d.Ms - 70.0, d.Bs + 35.0)
     ax_ttt.set_title(f"{d.steel}: one anchor point → the whole 50 % line (holdout)", fontsize=10.5)
-    ax_ttt.legend(loc="lower right", fontsize=7.8, framealpha=0.9)
+    ax_ttt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=8.4, frameon=False)
 
     # --- middle: the hold's completion U(t) ----------------------------------- #
     ax_u.plot(h.t, h.U, color=PHASE_COLORS["bainite"], lw=2.4)
     ax_u.axhline(0.5, color="0.6", ls=":", lw=1.0)
     ax_u.axvline(d.predicted_t50_here, color=PHASE_COLORS["bainite"], ls="--", lw=1.4)
     ax_u.annotate(f"predicted t₅₀ ≈ {d.predicted_t50_here:.0f} s",
-                  (d.predicted_t50_here, 0.52), textcoords="offset points", xytext=(6, 0),
+                  (d.predicted_t50_here, 0.40), textcoords="offset points", xytext=(7, 0),
                   fontsize=8.5, color=PHASE_COLORS["bainite"])
     if np.isfinite(d.measured_t50_here):
         ax_u.plot([d.measured_t50_here], [0.5], "o", color="0.15", ms=7, zorder=5)
         ax_u.annotate(f"atlas: {d.measured_t50_here:.0f} s", (d.measured_t50_here, 0.5),
-                      textcoords="offset points", xytext=(8, -14), fontsize=8.5, color="0.15")
+                      textcoords="offset points", xytext=(-9, 7), ha="right", fontsize=8.5, color="0.15")
     ax_u.set_xlabel("hold time  (s)")
     ax_u.set_ylabel("bainite completion  U")
     ax_u.set_ylim(-0.02, 1.05)
@@ -1569,13 +1766,13 @@ def austemper_figure(d):
                    (d.min_full_hold, float(np.max(d.sweep_HV))), textcoords="offset points",
                    xytext=(8, -16), fontsize=8.5, color=PHASE_COLORS["bainite"])
     ax_hv.annotate("short hold → leftover austenite\nshears to brittle untempered\nmartensite on the cool",
-                   (0.03, 0.69), xycoords="axes fraction", fontsize=8, color=PHASE_COLORS["martensite"])
+                   (0.03, 0.62), xycoords="axes fraction", fontsize=8.4, color=PHASE_COLORS["martensite"])
     HV_full = float(d.sweep_HV[-1])
     HRC_full = vickers_to_rockwell_c_safe(np.array([HV_full]))[0]
-    tag = f"fully bainitic ≈ {HV_full:.0f} HV / {HRC_full:.0f} HRC" if np.isfinite(HRC_full) \
-        else f"fully bainitic ≈ {HV_full:.0f} HV"
-    ax_hv.annotate(tag + "\n(carbon-only placeholder — named)",
-                   (0.97, 0.05), xycoords="axes fraction", ha="right", fontsize=8,
+    tag = f"fully bainitic\n≈ {HV_full:.0f} HV\n≈ {HRC_full:.0f} HRC" if np.isfinite(HRC_full) \
+        else f"fully bainitic\n≈ {HV_full:.0f} HV"
+    ax_hv.annotate(tag + "\n(carbon-only\nestimate)",
+                   (0.98, 0.22), xycoords="axes fraction", ha="right", va="bottom", fontsize=8.4,
                    color=PHASE_COLORS["bainite"])
     ax_hv.set_xscale("log")
     ax_hv.set_xlabel("hold time  (s)")
@@ -1583,14 +1780,15 @@ def austemper_figure(d):
     ax_hv.set_title("the austempering trade: hold long enough", fontsize=10.5)
 
     fig.suptitle(
-        f"Phase 6d — austempering {d.steel}: the 6b bainite reaction in its valid home "
-        f"(per-steel atlas anchor; claims stop at the 50 % line)",
+        f"Austempering {d.steel}: hold in the bath until the bainite is done "
+        f"(anchored to one atlas point; claims stop at the 50 % line)",
         fontsize=12.5, fontweight="bold",
     )
-    fig.subplots_adjust(left=0.055, right=0.985, top=0.87, bottom=0.12, wspace=0.24)
+    fig.subplots_adjust(left=0.055, right=0.985, top=0.87, bottom=0.24, wspace=0.24)
     return fig
 
 
+@house_style
 def martemper_distortion_figure(dc):
     """The Phase-6e artifact: why martempering exists — the through-section gradient at ``Mₛ``.
 
@@ -1628,8 +1826,8 @@ def martemper_distortion_figure(dc):
         ax.plot(hist.t, hist.surface, "-", color=surf_c, lw=2.2, label="surface")
         ax.plot(hist.t, hist.center, "--", color=cent_c, lw=2.2, label="centre")
         ax.axhline(dc.Ms, color="0.45", ls=":", lw=1.2)
-        ax.annotate(f"  Mₛ = {dc.Ms:.0f} °C", (1.0, dc.Ms), xycoords=("axes fraction", "data"),
-                    ha="right", va="bottom", fontsize=8.5, color="0.35")
+        ax.annotate(f"Mₛ = {dc.Ms:.0f} °C", (0.01, dc.Ms), xycoords=("axes fraction", "data"),
+                    ha="left", va="top", fontsize=8.5, color="0.35")
         t_s = _crossing(hist, dc.Ms)
         if np.isfinite(t_s):
             T_c = float(np.interp(t_s, hist.t, hist.center))
@@ -1638,8 +1836,9 @@ def martemper_distortion_figure(dc):
             ax.plot([t_s], [dc.Ms], "o", color=surf_c, ms=6, zorder=6)
             ax.plot([t_s], [T_c], "o", color=cent_c, ms=6, zorder=6)
             ax.annotate(f"ΔT = {abs(gradient):.0f} °C\nat surface-Mₛ",
-                        (t_s, 0.5 * (dc.Ms + T_c)), textcoords="offset points", xytext=(10, 0),
-                        va="center", fontsize=9, color="0.2",
+                        (t_s, 0.5 * (dc.Ms + T_c)), textcoords="offset points",
+                        xytext=(10, 16 if abs(gradient) > 5 else 8),
+                        va="center" if abs(gradient) > 5 else "bottom", fontsize=9, color="0.2",
                         fontweight="bold" if abs(gradient) > 5 else "normal")
             ax.set_xlim(0.0, min(hist.t[-1], 1.7 * t_s))
         ax.set_xlabel("time  (s)")
@@ -1654,7 +1853,7 @@ def martemper_distortion_figure(dc):
 
     plate_mm = 2_000.0 * dc.half_thickness
     fig.suptitle(
-        f"Phase 6e — martempering {dc.steel} ({plate_mm:.0f} mm plate): direct-quench hardness, "
+        f"Martempering {dc.steel} ({plate_mm:.0f} mm plate): direct-quench hardness, "
         f"{dc.reduction:.0f}× smaller transformation gradient (proxy, not stress)",
         fontsize=11.0, fontweight="bold",
     )
@@ -1667,6 +1866,7 @@ TENSION_COLOR = "#c0392b"        # red — surface tension (the quench-crack dri
 COMPRESSION_COLOR = "#2471a3"    # blue — surface compression (benign / beneficial)
 
 
+@house_style
 def residual_stress_figure(on, off, marte):
     """The Phase-6f artifact: the residual-stress profile a quench locks into a plate.
 
@@ -1708,13 +1908,14 @@ def residual_stress_figure(on, off, marte):
     _profile(ax_sign, off, COMPRESSION_COLOR, "thermal only (transformation OFF)", ls="--")
     _profile(ax_sign, on, TENSION_COLOR, "with transformation (ON)")
     ax_sign.set_ylabel("residual stress  (MPa)     tension +  /  compression −")
-    ax_sign.annotate(f"surface TENSION\n{on.surface_MPa:+.0f} MPa  (crack-prone)",
+    ax_sign.annotate(f"surface TENSION\n{on.surface_MPa:+.0f} MPa  (crack-prone)" if on.surface_MPa > 5.0
+                     else f"surface\n{on.surface_MPa:+.0f} MPa",
                      (depth_mm[-1], on.surface_MPa), textcoords="offset points",
-                     xytext=(-8, -4), ha="right", va="top", fontsize=8.6,
+                     xytext=(-6, 12), ha="right", va="bottom", fontsize=8.6,
                      color=TENSION_COLOR, fontweight="bold")
     ax_sign.annotate(f"surface compression\n{off.surface_MPa:+.0f} MPa  (benign)",
                      (depth_mm[-1], off.surface_MPa), textcoords="offset points",
-                     xytext=(-8, 6), ha="right", va="bottom", fontsize=8.6,
+                     xytext=(-12, -4), ha="right", va="top", fontsize=8.6,
                      color=COMPRESSION_COLOR)
     ax_sign.set_title("the transformation flips the surface sign: compression → tension",
                       fontsize=10.5)
@@ -1725,7 +1926,7 @@ def residual_stress_figure(on, off, marte):
     _profile(ax_route, marte, MEDIUM_COLORS["oil"], "martemper", ls="-.")
     ax_route.annotate(f"direct: {on.surface_MPa:+.0f} MPa",
                       (depth_mm[-1], on.surface_MPa), textcoords="offset points",
-                      xytext=(-8, -4), ha="right", va="top", fontsize=8.6,
+                      xytext=(-6, 12), ha="right", va="bottom", fontsize=8.6,
                       color=TENSION_COLOR, fontweight="bold")
     ax_route.annotate(f"martemper: {marte.surface_MPa:+.0f} MPa",
                       (depth_mm[-1], marte.surface_MPa), textcoords="offset points",
@@ -1735,9 +1936,11 @@ def residual_stress_figure(on, off, marte):
                        fontsize=10.5)
     ax_route.legend(loc="upper left", fontsize=8.5, framealpha=0.9)
 
+    lo_y, hi_y = ax_sign.get_ylim()
+    ax_sign.set_ylim(lo_y, hi_y + 0.16 * (hi_y - lo_y))      # headroom for the surface call-outs
     plate_mm = 2_000.0 * on.half_thickness
     fig.suptitle(
-        f"Phase 6f — residual stress on quench, {on.steel} ({plate_mm:.0f} mm plate): "
+        f"Residual stress on quench, {on.steel} ({plate_mm:.0f} mm plate): "
         f"transformation → surface tension; martempering removes it",
         fontsize=11.0, fontweight="bold",
     )
@@ -1745,6 +1948,7 @@ def residual_stress_figure(on, off, marte):
     return fig
 
 
+@house_style
 def cct_validation_figure(d):
     """The §20 artifact: cross-composition bainite validation vs the IT atlas, in two panels.
 
@@ -1762,7 +1966,7 @@ def cct_validation_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(13.5, 5.6))
+    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(13.5, 6.4))
     factor_color = {"bainite": PHASE_COLORS["bainite"], "ferrite": "#c79a4a",
                     "pearlite": PHASE_COLORS["pearlite"]}
     factor_label = {"bainite": "BC  (bainite, cited)", "ferrite": "FC  (ferrite, cited)",
@@ -1796,7 +2000,7 @@ def cct_validation_figure(d):
     ax_sc.set_ylabel("predicted t₅₀  (s, anchored on 1080)")
     ax_sc.set_title("anchored on 1080: FC tracks the band, BC predicts too fast (inverts 1080)",
                     fontsize=10.0)
-    ax_sc.legend(loc="upper left", fontsize=7.8, framealpha=0.92)
+    ax_sc.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=3, fontsize=8.4, frameon=False)
 
     # --- right: Spearman scorecard + refit lift + cited-anchor headline -------- #
     order = ["bainite", "ferrite", "pearlite"]
@@ -1822,15 +2026,15 @@ def cct_validation_figure(d):
     ax_bar.set_title("none wins both → per-steel anchoring vindicated", fontsize=10.5)
     w = d.wall
     ax_bar.annotate(
-        f"headline (2 cited anchors only):\ncited BC inverts 1080↔4340 by ×{w.miss:.0f}\n"
-        f"(reproduces austemper's scale gap)",
-        (0.97, 0.04), xycoords="axes fraction", ha="right", va="bottom", fontsize=8,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#fbeee6", ec="#c0392b", alpha=0.9))
+        f"Headline, from the two cited anchors only: BC inverts 1080 ↔ 4340 by ×{w.miss:.0f}\n"
+        f"(the same gap as austemper's two per-steel scales)",
+        (0.0, -0.15), xycoords="axes fraction", ha="left", va="top", fontsize=8.6,
+        bbox=dict(boxstyle="round,pad=0.5", fc="#fdf4ee", ec="#c0392b", lw=0.9))
 
-    fig.suptitle("§20 — cross-composition bainite kinetics vs the US Steel IT atlas: "
+    fig.suptitle("Cross-composition bainite kinetics vs the US Steel IT atlas: "
                  "the wall measured on 8 steels, per-steel anchoring strengthened",
-                 fontsize=11.0, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.12, wspace=0.2)
+                 fontsize=12.0, fontweight="bold")
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.21, wspace=0.2)
     return fig
 
 
@@ -1851,6 +2055,7 @@ ELLINGHAM_COLORS = {
 }
 
 
+@house_style
 def ellingham_figure(d):
     """The F1 artifact: the Ellingham diagram + the equilibrium oxygen-potential ladder.
 
@@ -1876,14 +2081,15 @@ def ellingham_figure(d):
     T = np.array(d.temps_C)
     Tmax = float(T[-1])
 
-    def _draw(ax, keys, *, lw, ls="-", alpha=1.0, label_right=True, label_fs=8.0):
+    ends: list[tuple] = []                                # right-edge line names, spread once the layout is final
+
+    def _draw(ax, keys, *, lw, ls="-", alpha=1.0, label_right=True):
         for k in keys:
             y = np.array(d.lines[k])
             color = ELLINGHAM_COLORS.get(k, "0.4")
             ax.plot(T, y, color=color, lw=lw, ls=ls, alpha=alpha)
             if label_right:
-                ax.annotate(f" {_ellingham_label(k)}", (Tmax, y[-1]), va="center", ha="left",
-                            fontsize=label_fs, color=color)
+                ends.append((float(y[-1]), _ellingham_label(k), color))
 
     # --- left: the Ellingham diagram ----------------------------------------- #
     iron_keys = ("Fe->FeO", "FeO->Fe3O4", "Fe3O4->Fe2O3")
@@ -1897,8 +2103,9 @@ def ellingham_figure(d):
     g_at = float(np.interp(Tc, T, np.array(d.lines["Fe->FeO"])))
     ax_ell.plot([Tc], [g_at], "o", mfc="none", mec="#c0392b", ms=14, mew=2.2, zorder=6)
     ax_ell.axvspan(Tc, Tmax, color="#fdecea", alpha=0.55, zorder=0)
-    ax_ell.annotate(f"carbon reduces FeO →\n(above ~{Tc:.0f} °C)", (Tc, g_at),
-                    textcoords="offset points", xytext=(12, 26), fontsize=8.6, color="#c0392b",
+    ax_ell.annotate(f"carbon reduces FeO\nabove ~{Tc:.0f} °C  →", (Tc, g_at),
+                    textcoords="offset points", xytext=(-24, 74), ha="center", fontsize=8.8, color="#c0392b",
+                    arrowprops=dict(arrowstyle="-", color="#c0392b", lw=0.9),
                     bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#c0392b", lw=1.0))
     ax_ell.set_xlim(float(T[0]), Tmax + (Tmax - T[0]) * 0.22)   # room for right-edge labels
     ax_ell.set_xlabel("temperature  (°C)")
@@ -1912,8 +2119,6 @@ def ellingham_figure(d):
         y = np.array(d.pO2[k])
         color = ELLINGHAM_COLORS.get(k, "0.4")
         ax_po2.plot(T, y, color=color, lw=2.0)
-        ax_po2.annotate(f" {_ellingham_label(k)}", (Tmax, y[-1]), va="center", ha="left",
-                        fontsize=8.0, color=color)
     ax_po2.set_xlim(float(T[0]), Tmax + (Tmax - T[0]) * 0.20)
     ax_po2.set_xlabel("temperature  (°C)")
     ax_po2.set_ylabel("equilibrium oxygen potential  log₁₀(p_O₂ / bar)")
@@ -1925,13 +2130,16 @@ def ellingham_figure(d):
     # last-digit pressure (e.g. Ca boils at 1484 °C, inside this range).
     ax_po2.annotate("straight-line ΔCp=0 model: absolute p_O₂ past each metal's melting/boiling\n"
                     "point carries the omitted-kink error — read the ladder's order, not last digits",
-                    (0.5, 0.015), xycoords="axes fraction", ha="center", va="bottom",
-                    fontsize=7.2, color="0.45", style="italic")
+                    (0.98, 0.02), xycoords="axes fraction", ha="right", va="bottom",
+                    fontsize=8.0, color="0.45", style="italic")
 
-    fig.suptitle("F1 — reduction thermodynamics: which reductant reduces which oxide, "
+    fig.suptitle("Reduction thermodynamics: which reductant reduces which oxide, "
                  "above which temperature  (ore → iron)",
                  fontsize=12.0, fontweight="bold")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.9, bottom=0.1, wspace=0.22)
+    _end_labels(ax_ell, Tmax, ends)
+    _end_labels(ax_po2, Tmax, [(float(np.array(d.pO2[k])[-1]), _ellingham_label(k), ELLINGHAM_COLORS.get(k, "0.4"))
+                               for k in d.pO2])
     return fig
 
 
@@ -1946,6 +2154,7 @@ def _ellingham_label(key: str) -> str:
     return tags.get(key, key)
 
 
+@house_style
 def heat_state_figure(d):
     """The F-spine artifact: an upstream alloy mistake *propagates* to a downstream defect.
 
@@ -1979,15 +2188,15 @@ def heat_state_figure(d):
     x = np.arange(2)
     ax_bars.bar(x, fracs, width=0.58, color=colors, edgecolor="0.25", zorder=3)
     ax_bars.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
-    ax_bars.annotate(f"soft-core spec  (≥ {d.spec:.0%} martensite)", (1.0, d.spec),
+    ax_bars.annotate(f"spec ≥ {d.spec:.0%} martensite", (1.0, d.spec),
                      xycoords=("axes fraction", "data"), ha="right", va="bottom",
                      fontsize=8.6, color="0.3")
     for xi, frac, hv in zip(x, fracs, hvs):
-        ax_bars.annotate(f"{frac:.0%}\n{hv:.0f} HV", (xi, frac), textcoords="offset points",
-                         xytext=(0, 5), ha="center", va="bottom", fontsize=10, fontweight="bold",
-                         color="0.15")
+        ax_bars.annotate(f"{frac:.0%} · {hv:.0f} HV", (xi, frac), textcoords="offset points",
+                         xytext=(0, -8), ha="center", va="top", fontsize=10.5, fontweight="bold",
+                         color="white")
     ax_bars.annotate("SOFT CORE\n(ferrite-dominant)", (1, d.under_martensite),
-                     textcoords="offset points", xytext=(0, 34), ha="center", fontsize=9,
+                     textcoords="offset points", xytext=(0, 14), ha="center", fontsize=9,
                      color="#c0392b", fontweight="bold",
                      bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#c0392b", lw=1.0))
     ax_bars.set_xticks(x)
@@ -2018,20 +2227,21 @@ def heat_state_figure(d):
     if hi - lo < 80.0:
         hi = lo + 80.0
     ax_res.set_ylim(lo, hi)
-    ax_res.set_title("Fixed atlas-steel illustration (§18)\n— the same seam, a second engine",
+    ax_res.set_title("Fixed atlas-steel illustration\n— the same seam, a second engine",
                      fontsize=10.2)
     ax_res.grid(True, axis="y", alpha=0.25)
     ax_res.annotate("atlas-anchored to a *grade*, not a composition:\n"
-                    "the off-spec → crack chain is deferred (§6)",
-                    (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom",
-                    fontsize=7.4, color="0.45", style="italic")
+                    "the off-spec → crack chain is not modelled",
+                    (0.5, -0.16), xycoords="axes fraction", ha="center", va="top",
+                    fontsize=8.2, color="0.45", style="italic")
 
     fig.suptitle("Front-end spine — the Heat carries an upstream mistake into a downstream defect",
                  fontsize=12.0, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.97, top=0.86, bottom=0.13, wspace=0.26)
+    fig.subplots_adjust(left=0.07, right=0.97, top=0.86, bottom=0.21, wspace=0.26)
     return fig
 
 
+@house_style
 def capstone_figure(d):
     """The full-chain capstone: one Heat threaded ore → billet → part, the front-meets-back seam made concrete.
 
@@ -2068,15 +2278,15 @@ def capstone_figure(d):
     ax_part.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
     # The spec label sits in the empty gap between the two bars, so it never collides with the foil
     # bar's value annotation (the foil lands just under the line — close enough to clash on the right).
-    ax_part.annotate(f"soft-core spec  (≥ {d.spec:.0%} martensite)", (0.5, d.spec),
+    ax_part.annotate(f"spec ≥ {d.spec:.0%}", (0.5, d.spec),
                      textcoords="offset points", xytext=(0, 4), ha="center", va="bottom",
-                     fontsize=8.6, color="0.3")
+                     fontsize=8.2, color="0.3")
     for xi, frac, hv in zip(x, fracs, hvs):
-        ax_part.annotate(f"{frac:.0%}\n{hv:.0f} HV", (xi, frac), textcoords="offset points",
-                         xytext=(0, 5), ha="center", va="bottom", fontsize=10, fontweight="bold",
-                         color="0.15")
-    ax_part.annotate("OFF GRADE (F3)\n+ SOFT CORE", (1, foil_c.part_martensite),
-                     textcoords="offset points", xytext=(0, 34), ha="center", fontsize=9,
+        ax_part.annotate(f"{frac:.0%} · {hv:.0f} HV", (xi, frac), textcoords="offset points",
+                         xytext=(0, -8), ha="center", va="top", fontsize=10.5, fontweight="bold",
+                         color="white")
+    ax_part.annotate("OFF GRADE + SOFT CORE", (1, max(foil_c.part_martensite, d.spec)),
+                     textcoords="offset points", xytext=(0, 12), ha="center", fontsize=9,
                      color=warn, fontweight="bold",
                      bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=warn, lw=1.0))
     ax_part.set_xticks(x)
@@ -2098,7 +2308,7 @@ def capstone_figure(d):
     ax_ps.axhline(d.s_spec, color=s_color, ls="--", lw=1.3, alpha=0.8)
     # P / S spec lines sit close on the log axis — label P below its line in the clear central gap and
     # S above its line at the right end, so they never overprint each other or the tall charge bars.
-    ax_ps.annotate(f"P spec {d.p_spec:.3f} %", (1.5, d.p_spec), ha="center", va="top",
+    ax_ps.annotate(f"P spec {d.p_spec:.3f} %", (len(stages) - 0.6, d.p_spec), ha="right", va="top",
                    fontsize=7.8, color=p_color)
     ax_ps.annotate(f"S spec {d.s_spec:.3f} %", (len(stages) - 1 + 0.4, d.s_spec), ha="right", va="bottom",
                    fontsize=7.8, color=s_color)
@@ -2125,6 +2335,7 @@ _SOLUTE_COLORS = {
 }
 
 
+@house_style
 def casting_figure(d):
     """The F4 artifact: Scheil microsegregation, Chvorinov time, and the centerline band it propagates.
 
@@ -2144,23 +2355,22 @@ def casting_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_seg, ax_chv, ax_band) = plt.subplots(1, 3, figsize=(16.0, 5.2))
+    fig, (ax_seg, ax_chv, ax_band) = plt.subplots(1, 3, figsize=(16.0, 5.6))
     s = d.section
 
     # --- left: the Scheil segregation profile (interdendritic liquid enrichment) --- #
     for el in d.liquid_ratio:
         ax_seg.plot(d.fs, d.liquid_ratio[el], color=_SOLUTE_COLORS.get(el, "0.4"), lw=2.0)
-        ax_seg.annotate(f" {el}", (d.fs[-1], d.liquid_ratio[el][-1]), va="center", ha="left",
-                        fontsize=8.5, color=_SOLUTE_COLORS.get(el, "0.4"), fontweight="bold")
     ax_seg.axhline(1.0, color="0.6", ls=":", lw=1.0)
     ax_seg.axvline(s.fs_centerline, color="0.35", ls="--", lw=1.4)
-    ax_seg.annotate(f"centerline f_s* = {s.fs_centerline:.2f}", (s.fs_centerline, 1.0),
-                    textcoords="offset points", xytext=(-5, 2), ha="right", va="bottom",
-                    fontsize=8.0, color="0.35", rotation=90)
+    ax_seg.annotate(f"centerline\nf_s* = {s.fs_centerline:.2f}", (s.fs_centerline, 0.97), xycoords=("data", "axes fraction"),
+                    textcoords="offset points", xytext=(-6, 0), ha="right", va="top",
+                    fontsize=8.4, color="0.35")
     ax_seg.set_yscale("log")
     ax_seg.set_xlabel("solid fraction  f_s")
     ax_seg.set_ylabel("interdendritic liquid enrichment  C_L / C₀")
-    ax_seg.set_xlim(0.0, 1.0)
+    ax_seg.set_xlim(0.0, 1.12)
+    ax_seg.set_xticks(np.linspace(0.0, 1.0, 6))
     ax_seg.set_title(f"Scheil microsegregation (primary {s.phase}-ferrite)\n"
                      "smallest k — S, C, P — enrich the last liquid most; Cr, Ni mild", fontsize=10.2)
     ax_seg.grid(True, which="both", alpha=0.22)
@@ -2185,16 +2395,16 @@ def casting_figure(d):
     x = np.arange(2)
     ax_band.bar(x, fracs, width=0.58, color=colors, edgecolor="0.25", zorder=3)
     ax_band.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
-    ax_band.annotate(f"soft-core spec (≥ {d.spec:.0%})", (1.0, d.spec),
-                     xycoords=("axes fraction", "data"), ha="right", va="bottom",
+    ax_band.annotate(f"spec ≥ {d.spec:.0%}", (0.02, d.spec),
+                     xycoords=("axes fraction", "data"), ha="left", va="bottom",
                      fontsize=8.4, color="0.3")
     for xi, frac, hv in zip(x, fracs, hvs):
         ax_band.annotate(f"{frac:.0%}\n{hv:.0f} HV", (xi, frac), textcoords="offset points",
-                         xytext=(0, 5), ha="center", va="bottom", fontsize=10, fontweight="bold",
-                         color="0.15")
+                         xytext=(0, -8), ha="center", va="top", fontsize=10.5, fontweight="bold",
+                         color="white" if xi else "0.12")
     dHV = d.centerline_HV - d.nominal_HV
-    ax_band.annotate(f"hard centerline BAND\nΔ{dHV:+.0f} HV", (1, d.centerline_fM),
-                     textcoords="offset points", xytext=(0, 34), ha="center", fontsize=9,
+    ax_band.annotate(f"hard centerline band\nΔ{dHV:+.0f} HV", (1, d.centerline_fM),
+                     textcoords="offset points", xytext=(0, 14), ha="center", fontsize=9,
                      color="#c0392b", fontweight="bold",
                      bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#c0392b", lw=1.0))
     ax_band.set_xticks(x)
@@ -2205,14 +2415,17 @@ def casting_figure(d):
                       "the centerline over-hardens (uneven hardenability)", fontsize=10.2)
     ax_band.grid(True, axis="y", alpha=0.25)
 
-    fig.suptitle("F4 — casting & solidification: segregation propagates front-to-back into a hard band",
+    fig.suptitle("Casting & solidification: segregation propagates front-to-back into a hard band",
                  fontsize=12.0, fontweight="bold")
     fig.subplots_adjust(left=0.06, right=0.97, top=0.86, bottom=0.12, wspace=0.28)
+    _end_labels(ax_seg, float(d.fs[-1]), [(float(d.liquid_ratio[el][-1]), el, _SOLUTE_COLORS.get(el, "0.4"))
+                                          for el in d.liquid_ratio])
     return fig
 
 
+@house_style
 def solidification_figure(d):
-    """The F4 Slice-2 artifact: the latent-heat solidification map, the arrest, the Stefan tooth, the hot spot.
+    """The F4 Slice-2 artifact: the latent-heat solidification map, the arrest, the Stefan check, the hot spot.
 
     ``d`` is a :class:`~steel.demo_solidification.SolidificationDemo` (already-computed arrays — this layer
     only draws them, ADR 0002). Four panels:
@@ -2221,7 +2434,7 @@ def solidification_figure(d):
       front (solidus isotherm) sweeps from the chill toward the insulated thermal centre — the iconic picture.
     * **top-right — the latent-heat arrest.** The centre's temperature history, latent heat on vs off: with
       latent heat the cool-down *stalls* in the freezing band (the plateau) — directional, not a precise tooth.
-    * **bottom-left — the Stefan benchmark (the tooth).** The numerical freezing front vs the analytic
+    * **bottom-left — the Stefan benchmark (the check that can fail).** The numerical freezing front vs the analytic
       one-phase ``2λ√(αt)``, at two grid resolutions: the match converges toward the closed form as Δx halves.
     * **bottom-right — where the defects are.** Local solidification time rises to the insulated centre (the
       last-to-freeze hot spot, the same centerline Slice 1 enriches); the cited Niyama number collapses there
@@ -2230,8 +2443,9 @@ def solidification_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_map, ax_arr), (ax_stef, ax_def)) = plt.subplots(2, 2, figsize=(13.8, 9.8))
+    ax_def, ax_ny = _split_panel(ax_def)
     p = d.path
-    warn, good, amber = "#c0392b", "#1f6f3c", "#d68910"
+    warn, good, amber = "#c0392b", GOOD_COLOR, "#d68910"
 
     # --- top-left: the solidification map T(x, t) (cropped to the freezing window) --- #
     t_cap = min(d.field.t[-1], 1.7 * max(d.centre_freeze_on, 1.0))
@@ -2253,8 +2467,8 @@ def solidification_figure(d):
 
     # --- top-right: the latent-heat arrest at the centre ----------------------- #
     ax_arr.axhspan(p.T_sol, p.T_liq, color=amber, alpha=0.16, zorder=0)
-    ax_arr.annotate("freezing band", (0.98, 0.5 * (p.T_sol + p.T_liq)), xycoords=("axes fraction", "data"),
-                    ha="right", va="center", fontsize=8.2, color=amber)
+    ax_arr.annotate("freezing band", (0.02, p.T_sol - 12.0), xycoords=("axes fraction", "data"),
+                    ha="left", va="top", fontsize=8.6, color="#9a6207")
     t_lim = min(d.centre_t[-1], 2.2 * max(d.centre_freeze_on, 1.0))
     ax_arr.plot(d.centre_t, d.centre_T_on, color=warn, lw=2.4, label="latent heat ON (the plateau)")
     ax_arr.plot(d.centre_t, d.centre_T_off, color="0.45", lw=1.8, ls="--", label="latent heat OFF")
@@ -2263,7 +2477,8 @@ def solidification_figure(d):
     ax_arr.set_ylabel("centre temperature (°C)")
     ax_arr.set_title(f"Latent-heat arrest at the thermal centre\nfreeze-through ×{d.centre_freeze_on/d.centre_freeze_off:.1f} vs no latent heat",
                      fontsize=10.2)
-    ax_arr.legend(loc="upper right", fontsize=8.4)
+    ax_arr.set_ylim(top=p.T_liq + 190.0)
+    ax_arr.legend(loc="upper right", ncol=2, fontsize=8.4)
     ax_arr.grid(True, alpha=0.25)
 
     # --- bottom-left: the Stefan benchmark (the headline tooth) ---------------- #
@@ -2279,7 +2494,7 @@ def solidification_figure(d):
                      label=f"numerical, n={v.n_cells} (ratio {v.ratio.mean():.3f})")
     ax_stef.set_xlabel("time  t  (s)")
     ax_stef.set_ylabel("freezing front  X  (mm)")
-    ax_stef.set_title("Stefan benchmark — the front converges to the\nclosed form as the grid refines (the tooth)",
+    ax_stef.set_title("Stefan benchmark — the front converges to the\nclosed form as the grid refines (the check that can fail)",
                       fontsize=10.2)
     ax_stef.legend(loc="upper left", fontsize=8.2)
     ax_stef.grid(True, alpha=0.25)
@@ -2287,31 +2502,33 @@ def solidification_figure(d):
     # --- bottom-right: defect localization (by construction) ------------------- #
     fin = np.isfinite(d.solidification_time)
     ax_def.plot(d.x[fin] * 1e3, d.solidification_time[fin], color="0.2", lw=2.4)
-    ax_def.set_xlabel("distance from chill  x  (mm)")
-    ax_def.set_ylabel("local solidification time  (s)", color="0.2")
-    ax_def.set_title("Where the defects concentrate (by construction):\nthe centre freezes last — Slice 1's enriched centerline",
+    ax_ny.set_xlabel("distance from chill  x  (mm)")
+    ax_def.set_ylabel("local solid-\nification time (s)")
+    ax_def.set_title("Where the defects concentrate (by construction):\nthe centre freezes last — the enriched centerline",
                      fontsize=10.2)
     ax_def.grid(True, alpha=0.22)
     xc = d.x[fin][-1] * 1e3
     ax_def.axvline(xc, color=warn, ls=":", lw=1.4)
     ax_def.annotate("hot spot\n(last to freeze)", (xc, d.solidification_time[fin][-1]),
-                    textcoords="offset points", xytext=(-8, -4), ha="right", va="top",
-                    fontsize=8.6, color=warn, fontweight="bold")
-    ax_ny = ax_def.twinx()
+                    textcoords="offset points", xytext=(-120, -4), ha="right", va="center",
+                    fontsize=8.8, color=warn, fontweight="bold",
+                    arrowprops=dict(arrowstyle="-", color=warn, lw=0.9))
+    ax_ny.axvline(xc, color=warn, ls=":", lw=1.4)
+    ax_ny.grid(True, alpha=0.22)
     # mask the immediate chill-shock band (initial liquid-against-cold-wall transient) — the cited
     # criterion is meaningful in the directionally-solidified interior, where it declines toward the centre.
     nfin = np.isfinite(d.niyama) & (d.niyama_x > 0.04 * d.x[-1])
     ax_ny.plot(d.niyama_x[nfin] * 1e3, d.niyama[nfin], color="#2471a3", lw=1.8, alpha=0.85)
-    ax_ny.set_ylabel("Niyama  Ny = G/√Ṫ  (cited; illustrative)", color="#2471a3")
+    ax_ny.set_ylabel("Niyama  G/√Ṫ\n(illustrative)")
     ax_ny.set_yscale("log")
-    ax_ny.tick_params(axis="y", labelcolor="#2471a3")
 
-    fig.suptitle("F4 Slice 2 — latent-heat solidification: the map, the arrest, the Stefan tooth, the hot spot",
+    fig.suptitle("Latent-heat solidification: the map, the arrest, the Stefan check, the hot spot",
                  fontsize=12.0, fontweight="bold")
     fig.subplots_adjust(left=0.07, right=0.93, top=0.90, bottom=0.08, wspace=0.32, hspace=0.32)
     return fig
 
 
+@house_style
 def hydrogen_flaking_figure(d):
     """The hydrogen-flaking artifact: same ladle H, the section decides — out-diffusion, the bake, the tooth.
 
@@ -2331,7 +2548,7 @@ def hydrogen_flaking_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_bar, ax_dyn), (ax_tooth, ax_arr)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue = "#c0392b", "#1f6f3c", "#2471a3"
+    warn, good, blue = "#c0392b", GOOD_COLOR, "#2471a3"
 
     # --- top-left: the hero verdict bars -------------------------------------- #
     labels = [f"thin\n{int(d.section_mm[2])} mm", f"thick\n{int(d.section_mm[5])} mm", "thick\n+ long bake"]
@@ -2341,15 +2558,16 @@ def hydrogen_flaking_figure(d):
     x = np.arange(3)
     ax_bar.bar(x, vals, width=0.6, color=colors, edgecolor="0.25", zorder=3)
     ax_bar.axhline(d.critical_ppm, color="0.3", ls="--", lw=1.6, zorder=2)
-    ax_bar.annotate(f"flaking limit ({d.critical_ppm:.0f} ppm)", (1.0, d.critical_ppm),
-                    xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=8.4, color="0.3")
+    ax_bar.annotate(f"flaking limit ({d.critical_ppm:.0f} ppm)", (0.02, d.critical_ppm),
+                    xycoords=("axes fraction", "data"), ha="left", va="bottom", fontsize=8.4, color="0.3")
     ax_bar.axhline(d.ladle_H_ppm, color=blue, ls=":", lw=1.4, zorder=2)
     ax_bar.annotate(f"ladle H ({d.ladle_H_ppm:.1f} ppm)", (0.02, d.ladle_H_ppm),
                     xycoords=("axes fraction", "data"), ha="left", va="bottom", fontsize=8.0, color=blue)
     for xi, v, f in zip(x, vals, flakes):
+        tall = v > 0.4 * d.ladle_H_ppm                # a tall bar carries its label inside, clear of the lines
         ax_bar.annotate(f"{v:.1f}\n{'FLAKES' if f else 'sound'}", (xi, v), textcoords="offset points",
-                        xytext=(0, 4), ha="center", va="bottom", fontsize=9, fontweight="bold",
-                        color=warn if f else good)
+                        xytext=(0, -6 if tall else 4), ha="center", va="top" if tall else "bottom", fontsize=9.5,
+                        fontweight="bold", color="white" if tall else (warn if f else good))
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(labels, fontsize=9)
     ax_bar.set_ylabel("peak (centre) residual hydrogen (ppm)")
@@ -2373,7 +2591,7 @@ def hydrogen_flaking_figure(d):
     ax_tooth.loglog(d.section_mm, d.bake_time_h, "o-", color="0.2", lw=2.2, ms=6)
     ax_tooth.plot([25], [np.interp(25, d.section_mm, d.bake_time_h)], "o", color=blue, ms=11, mfc="none", mew=2.2)
     ax_tooth.annotate("1 inch ≈ 1 h\n(OoM sanity)", (25, np.interp(25, d.section_mm, d.bake_time_h)),
-                      textcoords="offset points", xytext=(8, -6), fontsize=8.2, color=blue)
+                      textcoords="offset points", xytext=(12, -16), fontsize=8.6, color=blue)
     ax_tooth.annotate("500 mm → ~10 days\n(load-bearing anchor)", (500, np.interp(500, d.section_mm, d.bake_time_h)),
                       textcoords="offset points", xytext=(-6, 8), ha="right", fontsize=8.2, color=warn)
     ax_tooth.set_xlabel("section thickness (mm)")
@@ -2405,6 +2623,7 @@ def hydrogen_flaking_figure(d):
     return fig
 
 
+@house_style
 def gas_porosity_figure(d):
     """The gas-porosity artifact: same oxygen spec, the carbon decides — the carbon-aware CO criterion.
 
@@ -2428,7 +2647,7 @@ def gas_porosity_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_map, ax_bar), (ax_same, ax_margin)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
 
     pts = [  # (carbon, oxygen, supersaturation, porous, label)
         (d.high_C, d.high_O_ppm, d.high_S, d.high_porous, f"1080 under-killed"),
@@ -2464,7 +2683,7 @@ def gas_porosity_figure(d):
     colors = [warn if p else good for (_c, _o, _s, p, _l) in pts]
     ax_bar.bar(x, d.bar_S, width=0.62, color=colors, edgecolor="0.25", zorder=3)
     ax_bar.axhline(1.0, color="0.3", ls="--", lw=1.6, zorder=2)
-    ax_bar.annotate("CO line (S = 1)", (0.98, 1.0), xycoords=("axes fraction", "data"),
+    ax_bar.annotate("CO line (S = 1) — porous above", (0.98, 1.0), xycoords=("axes fraction", "data"),
                     ha="right", va="bottom", fontsize=8.4, color="0.3")
     for xi, (_c, _o, s, p, _l) in zip(x, pts):
         ax_bar.annotate(f"S={s:.2f}\n{'POROUS' if p else 'sound'}", (xi, s), textcoords="offset points",
@@ -2485,20 +2704,21 @@ def gas_porosity_figure(d):
     por_vals = [d.high_porous, d.low_porous]
     ax_same.bar(xs, o_vals, width=0.5, color=[warn if p else good for p in por_vals], edgecolor="0.25", zorder=3)
     ax_same.axhline(d.risk_spec_ppm, color=spec, ls="--", lw=1.7, zorder=2)
-    ax_same.annotate(f"refining spec ({d.risk_spec_ppm:.0f} ppm) — both pass", (0.98, d.risk_spec_ppm),
-                     xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=8.2, color=spec)
+    ax_same.annotate(f"refining spec ({d.risk_spec_ppm:.0f} ppm) — both pass", (0.5, d.risk_spec_ppm),
+                     xycoords=("axes fraction", "data"), ha="center", va="bottom", fontsize=8.4, color=spec)
     for xi, ocr, p in zip(xs, ocrit_vals, por_vals):
         ax_same.plot([xi - 0.25, xi + 0.25], [min(ocr, 60), min(ocr, 60)], color="0.15", lw=2.2, zorder=4)
-        cap = f"O_crit {ocr:.0f}" + (" ↑(off-scale)" if ocr > 60 else "")
-        ax_same.annotate(cap, (xi, min(ocr, 58)), textcoords="offset points", xytext=(0, 3),
-                         ha="center", fontsize=8.0, color="0.15")
+        cap = f"own limit {ocr:.0f} ppm" + (" ↑ off-scale" if ocr > 60 else "")
+        ax_same.annotate(cap, (xi + 0.25, min(ocr, 60)), textcoords="offset points",
+                         xytext=(6, -2) if ocr <= 60 else (-52, -14), ha="left" if ocr <= 60 else "center",
+                         va="top", fontsize=8.4, color="0.15")
     for xi, o, p in zip(xs, o_vals, por_vals):
         ax_same.annotate(f"{o:.0f} ppm\n{'POROUS' if p else 'sound'}", (xi, o), textcoords="offset points",
-                         xytext=(0, -22), ha="center", fontsize=8.6, fontweight="bold", color="w")
+                         xytext=(0, -24), ha="center", va="top", fontsize=9.0, fontweight="bold", color="w")
     ax_same.set_xticks(xs)
     ax_same.set_xticklabels([f"1080\n{d.high_C:.2f} %C", f"8620\n{d.low_C:.2f} %C"], fontsize=9)
     ax_same.set_ylabel("dissolved oxygen (ppm)")
-    ax_same.set_ylim(0.0, 62.0)
+    ax_same.set_ylim(0.0, 64.0)
     ax_same.set_title("Same oxygen, both within spec — the carbon decides\n(each bar capped at its OWN carbon-aware limit)",
                       fontsize=10.2)
     ax_same.grid(True, axis="y", alpha=0.25)
@@ -2522,6 +2742,7 @@ def gas_porosity_figure(d):
     return fig
 
 
+@house_style
 def hot_tear_figure(d):
     """The hot-tear artifact: same sulfur, the Mn:S decides — the segregation-amplified film criterion.
 
@@ -2547,7 +2768,7 @@ def hot_tear_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_map, ax_bar), (ax_lever, ax_oom)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
     stoich, crit = d.mn_s_stoich, d.critical_bulk
 
     # --- top-left: the segregation map ---------------------------------------- #
@@ -2565,8 +2786,8 @@ def hot_tear_figure(d):
                     xytext=(10, 18), fontsize=8.0, color="0.4")
     for label, _S, bulk, film, tear, _risk in d.heats:
         ax_map.plot([bulk], [film], "o", ms=11, color=warn if tear else good, mec="0.2", mew=1.2, zorder=5)
-        ax_map.annotate(label.replace("\n", " "), (bulk, film), textcoords="offset points", xytext=(8, -10),
-                        fontsize=7.6, color=warn if tear else good)
+        ax_map.annotate(label.replace("\n", " "), (bulk, film), textcoords="offset points", xytext=(8, -13),
+                        fontsize=8.0, color=warn if tear else good)
     ax_map.set_xlabel("bulk (bath) Mn:S")
     ax_map.set_ylabel("interdendritic film Mn:S")
     ax_map.set_xlim(0.0, 40.0)
@@ -2582,8 +2803,8 @@ def hot_tear_figure(d):
     tears = [h[4] for h in d.heats]
     ax_bar.bar(x, films, width=0.62, color=[warn if t else good for t in tears], edgecolor="0.25", zorder=3)
     ax_bar.axhline(stoich, color="0.3", ls="--", lw=1.6, zorder=2)
-    ax_bar.annotate(f"MnS stoichiometry ({stoich:.2f})", (0.98, stoich), xycoords=("axes fraction", "data"),
-                    ha="right", va="bottom", fontsize=8.4, color="0.3")
+    ax_bar.annotate(f"MnS stoichiometry ({stoich:.2f})", (0.02, stoich), xycoords=("axes fraction", "data"),
+                    ha="left", va="bottom", fontsize=8.4, color="0.3")
     for xi, (label, _S, _bulk, film, tear, _risk) in zip(x, d.heats):
         ax_bar.annotate(f"{film:.2f}\n{'TEAR' if tear else 'sound'}", (xi, film), textcoords="offset points",
                         xytext=(0, 4), ha="center", va="bottom", fontsize=9, fontweight="bold",
@@ -2603,11 +2824,11 @@ def hot_tear_figure(d):
     tear_s = [h[4] for h in same_s]
     ax_lever.bar(xs, bulks, width=0.5, color=[warn if t else good for t in tear_s], edgecolor="0.25", zorder=3)
     ax_lever.axhline(crit, color=warn, ls="--", lw=1.7, zorder=2)
-    ax_lever.annotate(f"segregation-amplified threshold (bulk Mn:S ≈ {crit:.0f})", (0.98, crit),
-                      xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=8.0, color=warn)
+    ax_lever.annotate(f"casting threshold\n(bulk Mn:S ≈ {crit:.0f})", (0.02, crit),
+                      xycoords=("axes fraction", "data"), ha="left", va="bottom", fontsize=8.0, color=warn)
     ax_lever.axhline(stoich, color="0.55", ls=":", lw=1.4, zorder=2)
-    ax_lever.annotate(f"forge / red-short threshold ({stoich:.2f})", (0.02, stoich),
-                      xycoords=("axes fraction", "data"), ha="left", va="bottom", fontsize=8.0, color="0.5")
+    ax_lever.annotate(f"forge threshold\n({stoich:.2f})", (0.5, stoich),
+                      xycoords=("axes fraction", "data"), ha="center", va="bottom", fontsize=8.4, color="0.4")
     for xi, (_label, _S, bulk, _film, tear, _risk) in zip(xs, same_s):
         ax_lever.annotate(f"Mn:S {bulk:.0f}\n{'TEAR' if tear else 'sound'}", (xi, bulk),
                           textcoords="offset points", xytext=(0, -26), ha="center", fontsize=8.8,
@@ -2648,6 +2869,7 @@ def hot_tear_figure(d):
     return fig
 
 
+@house_style
 def peritectic_figure(d):
     """The peritectic artifact: carbon decides, non-monotonically — the ~0.1 %C continuous-casting window.
 
@@ -2670,7 +2892,7 @@ def peritectic_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_fp, ax_bar), (ax_mech, ax_alloy)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
     lo, hi = d.c_band_low, d.c_band_high
 
     def hero_color(crack):
@@ -2682,16 +2904,16 @@ def peritectic_figure(d):
     ax_fp.axhline(d.fp_high, color="0.45", ls="--", lw=1.3)
     ax_fp.axhline(d.fp_low, color="0.45", ls="--", lw=1.3)
     ax_fp.axhline(d.fp_max, color=warn, ls=":", lw=1.3)
-    ax_fp.annotate("ferritic 'sticker'", (0.005, d.fp_high), textcoords="offset points", xytext=(2, 3),
+    ax_fp.annotate("ferritic 'sticker' above", (0.5, d.fp_high), textcoords="offset points", xytext=(-2, 3), ha="right",
                    fontsize=7.8, color="0.4")
-    ax_fp.annotate("austenitic", (0.005, d.fp_low), textcoords="offset points", xytext=(2, -10),
+    ax_fp.annotate("austenitic below", (0.5, d.fp_low), textcoords="offset points", xytext=(-2, -11), ha="right",
                    fontsize=7.8, color="0.4")
-    ax_fp.annotate(f"peritectic max\nFP = {d.fp_max:.1f}", (hi, d.fp_max), textcoords="offset points",
-                   xytext=(6, 2), fontsize=7.8, color=warn)
+    ax_fp.annotate(f"peritectic max FP = {d.fp_max:.1f}", (0.5, d.fp_max), textcoords="offset points",
+                   xytext=(-2, -3), ha="right", va="top", fontsize=8.2, color=warn)
     for label, C, _Cp, fp, crack, _regime, _flag in d.heroes:
         ax_fp.plot([C], [fp], "o", ms=11, color=hero_color(crack), mec="0.2", mew=1.2, zorder=5)
-        ax_fp.annotate(label.replace("\n", " "), (C, fp), textcoords="offset points", xytext=(8, 6),
-                       fontsize=7.6, color=hero_color(crack))
+        ax_fp.annotate(label.replace("\n", " "), (C, fp), textcoords="offset points", xytext=(-9, -4), ha="right", va="top",
+                       fontsize=8.0, color=hero_color(crack))
     ax_fp.set_xlabel("carbon equivalent  $C_p$  (wt %)")
     ax_fp.set_ylabel("ferrite potential  FP")
     ax_fp.set_xlim(0.0, 0.50)
@@ -2709,8 +2931,8 @@ def peritectic_figure(d):
     ax_bar.bar(x, fps, width=0.62, color=[hero_color(c) for c in cracks], edgecolor="0.25", zorder=3)
     ax_bar.axhline(d.fp_high, color="0.4", ls="--", lw=1.4)
     ax_bar.axhline(d.fp_low, color="0.4", ls="--", lw=1.4)
-    ax_bar.annotate(f"crack band\nFP {d.fp_low:.2f}–{d.fp_high:.2f}", (0.98, d.fp_high),
-                    xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=8.2, color=warn)
+    ax_bar.annotate(f"crack band\nFP {d.fp_low:.2f}–{d.fp_high:.2f}", (0.98, 0.5 * (d.fp_low + d.fp_high)),
+                    xycoords=("axes fraction", "data"), ha="right", va="center", fontsize=8.4, color=warn)
     for xi, (label, _C, _Cp, fp, crack, _regime, _flag) in zip(x, d.heroes):
         ax_bar.annotate(f"{fp:.2f}\n{'CRACK' if crack else 'sound'}", (xi, fp), textcoords="offset points",
                         xytext=(0, 4), ha="center", va="bottom", fontsize=9, fontweight="bold",
@@ -2731,10 +2953,11 @@ def peritectic_figure(d):
                  label="δ consumed by the peritectic reaction")
     for C, name in ((d.c_delta, "δ 0.09"), (d.c_gamma, "γ 0.17"), (d.c_liquid, "L 0.53")):
         ax_mech.axvline(C, color="0.7", ls=":", lw=1.1)
-        ax_mech.annotate(name, (C, 1.0), textcoords="offset points", xytext=(2, -2), fontsize=7.4, color="0.45")
+        ax_mech.annotate(name, (C, 0.02), textcoords="offset points", xytext=(4, 2), fontsize=8.0, color="0.4")
     peak = float(d.delta_consumed_curve.max())
     ax_mech.annotate("contraction source peaks\nat the band EDGE (Cγ), not\nthe empirical worst (ceiling)",
-                     (d.c_gamma, peak), textcoords="offset points", xytext=(10, -34), fontsize=7.6, color=blue)
+                     (d.c_gamma, peak), textcoords="offset points", xytext=(60, -14), fontsize=8.0, color=blue,
+                     arrowprops=dict(arrowstyle="-", color=blue, lw=0.8))
     ax_mech.set_xlabel("carbon  (wt %)")
     ax_mech.set_ylabel("mass fraction")
     ax_mech.set_xlim(0.0, 0.60)
@@ -2771,6 +2994,7 @@ def peritectic_figure(d):
     return fig
 
 
+@house_style
 def refining_figure(d):
     """The F2 artifact: the tap-chemistry panel — deoxidation curve, C–O coupling, degassing, propagation.
 
@@ -2804,8 +3028,8 @@ def refining_figure(d):
     ax_deox.plot(d.al_grid, d.o_vs_al_si, color=si_color, lw=2.2, label="silicon")
     ax_deox.plot([d.al_min], [d.o_min], "o", mfc="white", mec=warn, ms=11, mew=2.2, zorder=6)
     ax_deox.annotate(f"minimum\n[Al] ≈ {d.al_min:.3f} % → {d.o_min:.1f} ppm\n(over-kill RAISES O)",
-                     (d.al_min, d.o_min), textcoords="offset points", xytext=(26, 6), fontsize=8.4,
-                     color=warn, bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=warn, lw=1.0))
+                     (d.al_min, d.o_min), textcoords="offset points", xytext=(30, 40), fontsize=8.6,
+                     color=warn, arrowprops=dict(arrowstyle="-", color=warn, lw=0.9), bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=warn, lw=1.0))
     ax_deox.set_yscale("log")
     ax_deox.set_xlabel("aluminium added  (wt %)")
     ax_deox.set_ylabel("equilibrium dissolved oxygen  (ppm)")
@@ -2815,19 +3039,21 @@ def refining_figure(d):
 
     # --- top-right: the C–O coupling ------------------------------------------ #
     ax_co.plot(d.carbon_grid, d.o_vs_carbon, color="0.25", lw=2.4)
-    pts = [("hot-metal\ncharge", d.charge_point, "0.45"),
-           ("on-spec\nblow", d.target_point, PHASE_COLORS["martensite"]),
+    pts = [("hot-metal charge", d.charge_point, "0.45"),
+           ("on-spec blow", d.target_point, PHASE_COLORS["martensite"]),
            ("over-blow", d.overblow_point, warn)]
     for label, (c, o), color in pts:
         ax_co.plot([c], [o], "o", color=color, ms=10, zorder=5)
         ax_co.annotate(f"{label}\n{c:g} %C → {o:.0f} ppm", (c, o), textcoords="offset points",
-                       xytext=(8, -2 if label.startswith('hot') else 10), fontsize=8.0, color=color,
-                       ha="left", va="top" if label.startswith('hot') else "bottom")
+                       xytext=(-34, 2) if label.startswith('hot') else (8, 8), fontsize=8.4, color=color,
+                       ha="right" if label.startswith('hot') else "left",
+                       va="bottom")
     ax_co.set_xscale("log")
     ax_co.set_yscale("log")
     ax_co.set_xlabel("carbon  (wt %)")
     ax_co.set_ylabel("equilibrium dissolved oxygen  (ppm)")
-    ax_co.set_title("C–O coupling — [%C]·[%O] ≈ 0.0022: blow carbon down, oxygen climbs", fontsize=10.4)
+    c0, o0 = d.target_point
+    ax_co.set_title(f"C–O coupling — [%C]·[%O] ≈ {c0 * o0 * 1e-4:.4f}: blow carbon down, oxygen climbs", fontsize=10.4)
     ax_co.grid(True, which="both", alpha=0.22)
 
     # --- bottom-left: Sieverts √p degassing ----------------------------------- #
@@ -2853,25 +3079,27 @@ def refining_figure(d):
     ax_prop.plot(d.carbon_axis, d.fM_vs_carbon, color="0.25", lw=2.4, zorder=3)
     ax_prop.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
     ax_prop.axhspan(0.0, d.spec, color="#fdecea", alpha=0.6, zorder=0)
-    ax_prop.annotate(f"soft-core spec (≥ {d.spec:.0%} martensite)", (0.5, d.spec),
-                     xycoords=("axes fraction", "data"), ha="center", va="bottom", fontsize=8.4, color="0.3")
+    ax_prop.annotate(f"soft-core spec (≥ {d.spec:.0%} martensite)", (0.98, d.spec), textcoords="offset points",
+                     xytext=(0, -4), xycoords=("axes fraction", "data"), ha="right", va="top", fontsize=8.6,
+                     color="0.3")
     for label, c, fM, color in [("on-spec\n0.40 %C", 0.40, d.on_spec_fM, PHASE_COLORS["martensite"]),
                                 ("over-blown\n0.20 %C", 0.20, d.over_fM, warn)]:
         ax_prop.plot([c], [fM], "o", color=color, ms=11, zorder=5)
-        ax_prop.annotate(label, (c, fM), textcoords="offset points", xytext=(0, 12 if color != warn else -30),
-                         ha="center", fontsize=8.6, color=color, fontweight="bold")
+        ax_prop.annotate(label, (c, fM), textcoords="offset points", xytext=(0, 10) if color != warn else (12, -4),
+                         ha="center" if color != warn else "left", va="bottom" if color != warn else "top", fontsize=8.6, color=color, fontweight="bold")
     ax_prop.set_xlabel("carbon after the blow  (wt %)")
     ax_prop.set_ylabel("core martensite fraction")
-    ax_prop.set_ylim(0.0, 1.05)
+    ax_prop.set_ylim(0.0, 1.15)
     ax_prop.set_title("Validated axis — over-blow carbon → soft core (same oil quench)", fontsize=10.4)
     ax_prop.grid(True, alpha=0.25)
 
-    fig.suptitle("F2 — primary refining: the blow sets carbon (validated), and the gas / inclusion fields fill",
+    fig.suptitle("Primary refining: the blow sets carbon (validated), and the gas / inclusion fields fill",
                  fontsize=12.4, fontweight="bold")
     fig.subplots_adjust(left=0.07, right=0.97, top=0.92, bottom=0.07, hspace=0.28, wspace=0.22)
     return fig
 
 
+@house_style
 def slag_figure(d):
     """The F2 Slice-2 artifact: slag partition — P out in the converter, S in the ladle, opposite oxygen.
 
@@ -2904,8 +3132,8 @@ def slag_figure(d):
     # --- top-left: L_P vs basicity ------------------------------------------- #
     ax_p.plot(d.B_grid, d.Lp_vs_B, color=p_color, lw=2.6)
     ax_p.axhspan(d.bof_band[0], d.bof_band[1], color="#eaf2f8", alpha=0.9, zorder=0)
-    ax_p.annotate("measured BOF\nL_P 50–200", (d.B_grid[-1], d.bof_band[1]), ha="right", va="bottom",
-                  fontsize=8.0, color="#2471a3")
+    ax_p.annotate("measured BOF\nL_P 50–200", (0.02, math.sqrt(d.bof_band[0] * d.bof_band[1])),
+                  xycoords=("axes fraction", "data"), ha="left", va="center", fontsize=8.4, color="#2471a3")
     ax_p.axvline(1.0, color="0.6", ls=":", lw=1.3)
     ax_p.annotate("acid ↔ basic", (1.0, d.Lp_vs_B.min()), textcoords="offset points", xytext=(4, 2),
                   fontsize=8.0, color="0.4", ha="left")
@@ -2913,8 +3141,8 @@ def slag_figure(d):
                                    ("basic converter\n(P out)", d.basic_point, PHASE_COLORS["martensite"])]:
         ax_p.plot([B], [Lp], "o", color=color, ms=11, zorder=5)
         ax_p.annotate(label, (B, Lp), textcoords="offset points",
-                      xytext=(8, -2 if color == warn else 8), fontsize=8.2, color=color,
-                      ha="left", va="top" if color == warn else "bottom", fontweight="bold")
+                      xytext=(4, 9) if color == warn else (-10, 6), fontsize=8.4, color=color,
+                      ha="left" if color == warn else "right", va="bottom", fontweight="bold")
     ax_p.set_yscale("log")
     ax_p.set_xlabel("slag basicity  B = %CaO / %SiO₂")
     ax_p.set_ylabel("phosphorus partition  L_P = (%P)$_{slag}$ / [%P]")
@@ -2927,8 +3155,8 @@ def slag_figure(d):
                                    ("un-killed blow\n(converter)", d.converter_o_point, warn)]:
         ax_s.plot([O], [Ls], "o", color=color, ms=11, zorder=5)
         ax_s.annotate(label, (O, Ls), textcoords="offset points",
-                      xytext=(8, 8 if color != warn else -4), fontsize=8.2, color=color,
-                      ha="left", va="bottom" if color != warn else "top", fontweight="bold")
+                      xytext=(9, 7), fontsize=8.4, color=color,
+                      ha="left", va="bottom", fontweight="bold")
     ax_s.set_xscale("log")
     ax_s.set_yscale("log")
     ax_s.set_xlabel("metal dissolved oxygen  [ppm O]  (the kill state)")
@@ -2956,24 +3184,30 @@ def slag_figure(d):
     ax_trail.bar(x + w / 2, d.s_trail, w, color=s_color, label="sulfur")
     ax_trail.axhline(sg_max_p(), color=p_color, ls="--", lw=1.3, alpha=0.7)
     ax_trail.axhline(sg_max_s(), color=s_color, ls="--", lw=1.3, alpha=0.7)
-    ax_trail.annotate(f"P spec {sg_max_p():.3f}", (len(d.steps) - 1, sg_max_p()), ha="right", va="bottom",
-                      fontsize=7.6, color=p_color)
+    x_fail = len(d.steps) + 0.1                    # the history failures get their own slot beyond the route
+    for name, spec, color, va in (("P", sg_max_p(), p_color, "top"), ("S", sg_max_s(), s_color, "bottom")):
+        ax_trail.annotate(f"{name} spec {spec:.3f}", (x_fail + 1.1, spec), textcoords="offset points",
+                          xytext=(0, 2 if va == "bottom" else -2), ha="right", va=va, fontsize=8.2, color=color)
     # The history failures' retained levels, as ghosted end-bars beyond the route.
-    ax_trail.plot([len(d.steps) - 1 + 0.0], [d.acid_p], "v", color=warn, ms=11, zorder=6)
-    ax_trail.annotate(f"acid Bessemer\nP {d.acid_p:.3f} (retained)", (len(d.steps) - 1, d.acid_p),
-                      textcoords="offset points", xytext=(-6, 6), fontsize=8.0, color=warn, ha="right")
-    ax_trail.plot([len(d.steps) - 1], [d.early_s], "^", color="#7d3c98", ms=11, zorder=6)
-    ax_trail.annotate(f"desulf-before-kill\nS {d.early_s:.3f} (retained)", (len(d.steps) - 1, d.early_s),
-                      textcoords="offset points", xytext=(-6, -22), fontsize=8.0, color="#7d3c98", ha="right")
-    ax_trail.set_xticks(x)
-    ax_trail.set_xticklabels(d.steps, fontsize=8.2)
+    ax_trail.plot([x_fail], [d.acid_p], "v", color=warn, ms=11, zorder=6)
+    ax_trail.annotate(f"acid Bessemer\nP {d.acid_p:.3f} (retained)", (x_fail, d.acid_p),
+                      textcoords="offset points", xytext=(9, 0), fontsize=8.2, color=warn, ha="left", va="center")
+    ax_trail.plot([x_fail], [d.early_s], "^", color="#7d3c98", ms=11, zorder=6)
+    ax_trail.annotate(f"desulf-before-kill\nS {d.early_s:.3f} (retained)", (x_fail, d.early_s),
+                      textcoords="offset points", xytext=(9, 2), fontsize=8.2, color="#7d3c98", ha="left",
+                      va="bottom")
+    ax_trail.axvline(len(d.steps) - 0.45, color="0.8", lw=0.9)
+    ax_trail.set_xticks([*x, x_fail + 0.45])
+    ax_trail.set_xticklabels([*d.steps, "wrong\nroute"], fontsize=8.4)
+    ax_trail.set_xlim(-0.6, x_fail + 1.15)
     ax_trail.set_yscale("log")
+    ax_trail.set_ylim(top=0.32)
     ax_trail.set_ylabel("residual content  (wt %)")
     ax_trail.set_title("The heat through the route — P and S driven below spec", fontsize=10.4)
     ax_trail.grid(True, which="both", axis="y", alpha=0.22)
-    ax_trail.legend(fontsize=8.4, loc="upper right")
+    ax_trail.legend(fontsize=8.4, loc="upper left", ncol=2)
 
-    fig.suptitle("F2 Slice 2 — slag partition: phosphorus out in the converter, sulfur in the ladle "
+    fig.suptitle("Slag partition: phosphorus out in the converter, sulfur in the ladle "
                  "(opposite oxygen)", fontsize=12.0, fontweight="bold")
     fig.subplots_adjust(left=0.07, right=0.97, top=0.92, bottom=0.08, hspace=0.30, wspace=0.22)
     return fig
@@ -2989,6 +3223,7 @@ def sg_max_s():
     return MAX_SULFUR_PCT
 
 
+@house_style
 def impurity_window_figure(d):
     """The impurity-consequence artifact: P (cold-short) + S (red-short) bracket the workable window.
 
@@ -2996,7 +3231,7 @@ def impurity_window_figure(d):
     ADR 0002). Four panels, the same high-P/high-S pig iron made cracking (acid) vs sound (basic + Mushet):
 
     * **top-left — phosphorus → cold-shortness (the PROPAGATION).** DBTT vs phosphorus along the shared
-      normalize baseline, crossing the service temperature at ``P*``; yield (twin axis) climbs with P — the
+      normalize baseline, crossing the service temperature at ``P*``; yield (stacked below) climbs with P — the
       signed foil's "stronger" half. The acid heat sits brittle and strong to the right, the basic heat
       ductile to the left.
     * **top-right — sulfur → red-shortness (the NEW consumer).** Free sulfur vs Mn:S, vanishing at Mushet's
@@ -3015,29 +3250,30 @@ def impurity_window_figure(d):
     good = PHASE_COLORS["martensite"]
     p_color, s_color = "#b9770e", "#6c3483"
     y_color = "#1f6f8b"
+    ax_p, ax_yld = _split_panel(ax_p)
 
-    # --- top-left: P → DBTT (cold-short), with yield on a twin axis (the foil) ----------------- #
+    # --- top-left: P → DBTT (cold-short), with yield below on its own scale (the foil) ----------------- #
     ax_p.axhspan(d.service_T, d.dbtt_vs_P.max() + 20.0, color="#fdEDEC", alpha=0.8, zorder=0)
     ax_p.plot(d.P_grid, d.dbtt_vs_P, color=p_color, lw=2.8, label="DBTT (P-aware Pickering)")
     ax_p.axhline(d.service_T, color="0.5", ls=":", lw=1.4)
-    ax_p.annotate(f"service {d.service_T:+.0f} °C — above ⇒ brittle", (d.P_grid[-1], d.service_T),
-                  ha="right", va="bottom", fontsize=8.0, color="0.4")
+    ax_p.annotate(f"service {d.service_T:+.0f} °C — above ⇒ brittle", (d.P_grid[-1], d.service_T), textcoords="offset points", xytext=(0, -3),
+                  ha="right", va="top", fontsize=8.0, color="0.4")
     ax_p.axvline(d.P_star, color=p_color, ls="--", lw=1.2, alpha=0.7)
     ax_p.annotate(f"cold-short\nonset P*≈{d.P_star:.3f}", (d.P_star, d.dbtt_vs_P.min()),
-                  textcoords="offset points", xytext=(6, 4), fontsize=8.0, color=p_color, ha="left")
+                  textcoords="offset points", xytext=(6, -2), fontsize=8.2, color=p_color, ha="left")
     for c, color, va in [(d.acid, warn, "top"), (d.basic, good, "bottom")]:
         ax_p.plot([c.P], [c.dbtt_C], "o", color=color, ms=11, zorder=6)
         ax_p.annotate(f"{c.label.split(',')[0]}\nDBTT {c.dbtt_C:+.0f} °C", (c.P, c.dbtt_C),
-                      textcoords="offset points", xytext=(8, -2 if va == "top" else 8),
-                      fontsize=8.2, color=color, ha="left", va=va, fontweight="bold")
-    ax_yld = ax_p.twinx()
-    ax_yld.plot(d.P_grid, d.yield_vs_P, color=y_color, lw=2.0, ls="-.", alpha=0.85)
-    ax_yld.set_ylabel("yield strength  σ_y  (MPa)", color=y_color, fontsize=9.0)
-    ax_yld.tick_params(axis="y", labelcolor=y_color)
-    ax_yld.annotate("yield ↑ with P\n(strengthens)", (d.P_grid[-1], d.yield_vs_P[-1]),
-                    textcoords="offset points", xytext=(-6, -28), fontsize=7.8, color=y_color, ha="right")
-    ax_p.set_xlabel("phosphorus  (wt %)")
-    ax_p.set_ylabel("DBTT  (°C)", color=p_color)
+                      textcoords="offset points", xytext=(-10, 4) if va == "top" else (12, -5),
+                      fontsize=8.2, color=color, ha="right" if va == "top" else "left", va="bottom" if va == "top" else "center",
+                      fontweight="bold")
+    ax_yld.plot(d.P_grid, d.yield_vs_P, color=y_color, lw=2.4)
+    ax_yld.set_ylabel("yield  σ_y  (MPa)")
+    ax_yld.annotate("the same phosphorus strengthens", (0.03, 0.88), xycoords="axes fraction",
+                    fontsize=8.4, color=y_color, ha="left", va="top")
+    ax_yld.grid(True, alpha=0.22)
+    ax_yld.set_xlabel("phosphorus  (wt %)")
+    ax_p.set_ylabel("DBTT  (°C)")
     ax_p.set_title("Phosphorus → cold-shortness (propagation through Pickering DBTT)", fontsize=10.0)
     ax_p.grid(True, alpha=0.22)
 
@@ -3048,8 +3284,8 @@ def impurity_window_figure(d):
     ax_s.annotate(f"Mushet Mn:S = {d.mushet_ratio:.2f}\n(all S → MnS)", (d.mushet_ratio, d.freeS_vs_ratio.max()),
                   textcoords="offset points", xytext=(8, -6), fontsize=8.2, color=s_color, ha="left", va="top",
                   fontweight="bold")
-    ax_s.annotate("free FeS\n→ red-short", (d.mushet_ratio * 0.45, d.freeS_vs_ratio.max() * 0.6),
-                  fontsize=8.4, color=warn, ha="center")
+    ax_s.annotate("free FeS\n→ red-short", (d.mushet_ratio * 0.04, d.freeS_vs_ratio.max() * 0.12),
+                  fontsize=8.6, color=warn, ha="left")
     for c, color in [(d.acid, warn), (d.basic, good)]:
         ratio = c.Mn / c.S if c.S > 0 else 4.0
         ax_s.plot([min(ratio, d.ratio_grid[-1])], [c.free_S], "o", color=color, ms=11, zorder=6)
@@ -3073,7 +3309,7 @@ def impurity_window_figure(d):
     ax_foil.annotate("+phosphorus\nstronger AND brittler", (y0 + dyP, t0 + dtP), textcoords="offset points",
                      xytext=(6, 4), fontsize=8.6, color=p_color, ha="left", fontweight="bold")
     ax_foil.annotate("refine grain\nstronger AND tougher\n(the lone co-improver)", (y0 + dyG, t0 + dtG),
-                     textcoords="offset points", xytext=(6, -6), fontsize=8.6, color=good, ha="left",
+                     textcoords="offset points", xytext=(0, -8), fontsize=8.6, color=good, ha="center",
                      va="top", fontweight="bold")
     ax_foil.axhline(d.service_T, color="0.6", ls=":", lw=1.2)
     # annotate() arrows do not drive autoscale — set limits to frame the baseline and both arrow tips.
@@ -3104,22 +3340,24 @@ def impurity_window_figure(d):
         # the workable window between
         ax_win.broken_barh([(c.dbtt_C, workable_hi - c.dbtt_C)], (y - 0.32, 0.64),
                            facecolors="#abebc6", edgecolor="none")
-        ax_win.annotate(c.label.split(",")[0], (T_lo + 20, y), va="center", ha="left", fontsize=8.6,
+        ax_win.annotate(c.label.split(",")[0], (T_lo, y + 0.36), va="bottom", ha="left", fontsize=8.8,
                         fontweight="bold")
     ax_win.axvline(d.service_T, color="0.25", ls=":", lw=1.6)
-    ax_win.annotate("room T", (d.service_T, 1.5), rotation=90, fontsize=7.8, color="0.25", va="top", ha="right")
+    ax_win.annotate("room T", (d.service_T, 1.86), textcoords="offset points", xytext=(4, 0), fontsize=8.2, color="0.25",
+                    va="top", ha="left")
     ax_win.axvline(d.eutectic_C, color=warn, ls="--", lw=1.4)
-    ax_win.annotate(f"Fe–FeS eutectic {d.eutectic_C:.0f} °C", (d.eutectic_C, -0.5), rotation=90, fontsize=7.8,
-                    color=warn, va="bottom", ha="right")
+    ax_win.annotate(f"Fe–FeS eutectic {d.eutectic_C:.0f} °C", (d.eutectic_C, 1.86), textcoords="offset points", xytext=(-4, 0), fontsize=8.2,
+                    color=warn, va="top", ha="right")
     ax_win.axvline(d.forge_temp_C, color="0.25", ls=":", lw=1.2)
-    ax_win.annotate("forge", (d.forge_temp_C, 1.5), rotation=90, fontsize=7.8, color="0.25", va="top", ha="left")
+    ax_win.annotate("forge", (d.forge_temp_C, 1.86), textcoords="offset points", xytext=(4, 0), fontsize=8.2,
+                    color="0.25", va="top", ha="left")
     # legend swatches
     from matplotlib.patches import Patch
     ax_win.legend(handles=[Patch(facecolor="#f1948a", label="brittle (below DBTT)"),
                            Patch(facecolor="#abebc6", label="workable"),
                            Patch(facecolor="#f5b041", label="red-short (free S, hot)")],
-                  fontsize=7.8, loc="lower right", framealpha=0.9)
-    ax_win.set_ylim(-0.7, 1.7)
+                  fontsize=8.2, loc="lower center", ncol=3, framealpha=0.9)
+    ax_win.set_ylim(-0.75, 1.9)
     ax_win.set_yticks([])
     ax_win.set_xlim(T_lo, T_hi)
     ax_win.set_xlabel("temperature  (°C)")
@@ -3132,6 +3370,7 @@ def impurity_window_figure(d):
     return fig
 
 
+@house_style
 def temper_embrittlement_figure(d):
     """The temper-embrittlement artifact: the martensitic-P consequence and the four levers that defeat it.
 
@@ -3150,7 +3389,6 @@ def temper_embrittlement_figure(d):
       >600 °C + fast cool → tough, slow-cool again → embrittled.
     """
     import matplotlib.pyplot as plt
-    from matplotlib.patches import FancyArrowPatch
 
     fig, ((ax_j, ax_win), (ax_lev, ax_rev)) = plt.subplots(2, 2, figsize=(13.5, 9.6))
     warn = "#c0392b"
@@ -3187,15 +3425,15 @@ def temper_embrittlement_figure(d):
     ax_win.axhspan(d.de_embrittle_T, 720.0, color="#d5f5e3", zorder=0)
     ax_win.annotate(f"danger window\n{d.window[0]:.0f}–{d.window[1]:.0f} °C", (9.8, sum(d.window) / 2),
                     ha="right", va="center", fontsize=8.0, color=warn)
-    ax_win.annotate(f"reset > {d.de_embrittle_T:.0f} °C", (5.5, 655.0), ha="center", va="center",
-                    fontsize=8.0, color=good)
+    ax_win.annotate(f"reset > {d.de_embrittle_T:.0f} °C", (9.8, 0.5 * (d.de_embrittle_T + 720.0)), ha="right", va="center",
+                    fontsize=8.4, color=good)
     ax_win.plot(t, slow, color=warn, lw=2.8, label="slow cool — dwells → embrittles")
     ax_win.plot(t, fast, color=good, lw=2.8, label="fast cool — passes → safe")
-    ax_win.set_xlabel("time (arb.)")
+    ax_win.set_xlabel("time  (arbitrary units)", labelpad=2)
     ax_win.set_ylabel("temperature (°C)")
     ax_win.set_ylim(220.0, 720.0)
     ax_win.set_title("The cooling-rate control — cool fast through the window", fontsize=10.2)
-    ax_win.legend(fontsize=8.0, loc="upper right")
+    ax_win.legend(fontsize=8.4, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=False)
     ax_win.grid(True, alpha=0.18)
 
     # --- bottom-left: the four levers ---------------------------------------------------------- #
@@ -3223,12 +3461,9 @@ def temper_embrittlement_figure(d):
         ax_rev.annotate(("EMBRITTLED\n" if emb else "TOUGH\n") + lab, (x, y), ha="center", va="center",
                         fontsize=8.2, color="white", fontweight="bold",
                         bbox=dict(boxstyle="round,pad=0.4", fc=warn if emb else good, ec="0.3"))
-    for (x0, y0), (x1, y1) in (((xs[0], ys[0]), (xs[1], ys[1])), ((xs[1], ys[1]), (xs[2], ys[2]))):
-        ax_rev.add_patch(FancyArrowPatch((x0, y0 - 0.12), (x1, y1 + 0.12), arrowstyle="-|>",
-                                         mutation_scale=16, color="0.4", lw=1.8,
-                                         connectionstyle="arc3,rad=-0.2"))
-    ax_rev.annotate("reheat > 600 °C\n+ fast cool", (0.34, 0.50), fontsize=7.8, color=good, ha="center")
-    ax_rev.annotate("slow-cool again", (0.66, 0.50), fontsize=7.8, color=warn, ha="center")
+    _cycle_arrows(ax_rev, xs, ys)
+    ax_rev.annotate("reheat > 600 °C\n+ fast cool", (0.27, 0.46), fontsize=8.4, color=good, ha="right")
+    ax_rev.annotate("slow-cool again", (0.73, 0.50), fontsize=8.4, color=warn, ha="left")
 
     fig.suptitle("Temper embrittlement — the reversible, alloy-driven phosphorus consequence (martensitic P)",
                  fontsize=12.0, fontweight="bold")
@@ -3236,6 +3471,7 @@ def temper_embrittlement_figure(d):
     return fig
 
 
+@house_style
 def tempered_martensite_embrittlement_figure(d):
     """The tempered-martensite-embrittlement artifact: the OTHER tempering trough — carbon-driven, irreversible.
 
@@ -3254,7 +3490,6 @@ def tempered_martensite_embrittlement_figure(d):
       this does not — same axis, opposite character.
     """
     import matplotlib.pyplot as plt
-    from matplotlib.patches import FancyArrowPatch
 
     fig, ((ax_axis, ax_disc), (ax_cyc, ax_con)) = plt.subplots(2, 2, figsize=(13.5, 9.6))
     warn = "#c0392b"
@@ -3271,12 +3506,13 @@ def tempered_martensite_embrittlement_figure(d):
     ax_axis.fill_between(Ts, emb, step="mid", color=warn, alpha=0.85, zorder=3, label="TME — embrittled")
     ax_axis.step(Ts, emb, where="mid", color=warn, lw=1.6, zorder=4)
     ax_axis.annotate(f"TME trough\n{d.window[0]:.0f}–{d.window[1]:.0f} °C\n(irreversible)",
-                     (sum(d.window) / 2, 0.55), ha="center", va="center", fontsize=8.2, color=warn,
-                     fontweight="bold")
-    ax_axis.annotate(f"recovered\n> {d.recovery_T:.0f} °C", ((d.recovery_T + Ts[-1]) / 2, 0.22), ha="center",
-                     va="center", fontsize=8.0, color=good)
+                     (sum(d.window) / 2, 0.55), ha="center", va="center", fontsize=8.6, color="white",
+                     fontweight="bold", zorder=6)
+    ax_axis.annotate(f"recovered\n> {d.recovery_T:.0f} °C", (0.985, 0.03), xycoords="axes fraction", ha="right",
+                     va="bottom", fontsize=8.4, color=good)
     ax_axis.annotate("reversible-TE\nwindow (sibling —\ndifferent mechanism)", (sum(d.reversible_window) / 2, 0.80),
-                     ha="center", va="center", fontsize=7.2, color="#9c640c")
+                     ha="center", va="center", fontsize=8.0, color="#7d4e08",
+                     bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="none", alpha=0.85))
     ax_axis.set_xlim(Ts[0], Ts[-1])
     ax_axis.set_ylim(0.0, 1.15)
     ax_axis.set_yticks([0.0, 1.0])
@@ -3310,27 +3546,24 @@ def tempered_martensite_embrittlement_figure(d):
         ax_cyc.annotate(("EMBRITTLED\n" if e else "TOUGH\n") + lab, (x, y), ha="center", va="center",
                         fontsize=8.0, color="white", fontweight="bold",
                         bbox=dict(boxstyle="round,pad=0.4", fc=warn if e else good, ec="0.3"))
-    for (x0, y0), (x1, y1) in (((xs[0], ys[0]), (xs[1], ys[1])), ((xs[1], ys[1]), (xs[2], ys[2]))):
-        ax_cyc.add_patch(FancyArrowPatch((x0, y0 - 0.12), (x1, y1 + 0.12), arrowstyle="-|>",
-                                         mutation_scale=16, color="0.4", lw=1.8,
-                                         connectionstyle="arc3,rad=-0.2"))
-    ax_cyc.annotate("over-temper\n> 400 °C", (0.34, 0.50), fontsize=7.8, color=good, ha="center")
-    ax_cyc.annotate("re-enter trough\n→ stays tough", (0.66, 0.50), fontsize=7.8, color=good, ha="center")
+    _cycle_arrows(ax_cyc, xs, ys)
+    ax_cyc.annotate("over-temper\n> 400 °C", (0.27, 0.46), fontsize=8.4, color=good, ha="right")
+    ax_cyc.annotate("re-enter trough\n→ stays tough", (0.73, 0.46), fontsize=8.4, color=good, ha="left")
 
     # --- bottom-right: reversible ↔ irreversible contrast --------------------------------------- #
     ax_con.set_xlim(0.0, 1.0)
     ax_con.set_ylim(0.0, 1.0)
     ax_con.axis("off")
     ax_con.set_title("Reversible (sibling)  vs  tempered-martensite (here)", fontsize=10.0)
-    x_aspect, x_rev, x_tme = 0.02, 0.40, 0.74
+    x_aspect, x_rev, x_tme = 0.0, 0.28, 0.63
     y0, dyrow = 0.86, 0.135
     ax_con.text(x_rev, y0 + 0.07, "reversible TE", fontsize=8.4, fontweight="bold", color="#9c640c", ha="left")
     ax_con.text(x_tme, y0 + 0.07, "TME", fontsize=8.4, fontweight="bold", color=warn, ha="left")
     for i, (aspect, rev, tme_) in enumerate(d.contrast):
         y = y0 - i * dyrow
-        ax_con.text(x_aspect, y, aspect, fontsize=7.8, color="0.25", ha="left", fontweight="bold")
-        ax_con.text(x_rev, y, rev, fontsize=7.6, color="0.2", ha="left")
-        ax_con.text(x_tme, y, tme_, fontsize=7.6, color="0.2", ha="left")
+        ax_con.text(x_aspect, y, aspect, fontsize=8.6, color="0.25", ha="left", fontweight="bold")
+        ax_con.text(x_rev, y, rev, fontsize=8.6, color="0.2", ha="left")
+        ax_con.text(x_tme, y, tme_, fontsize=8.6, color="0.2", ha="left")
         if i:
             ax_con.axhline(y + 0.5 * dyrow, xmin=0.0, xmax=1.0, color="0.85", lw=0.7)
 
@@ -3340,6 +3573,7 @@ def tempered_martensite_embrittlement_figure(d):
     return fig
 
 
+@house_style
 def ladle_figure(d):
     """The F3 artifact: alloy to grade — the trim, the recovery shortfall, and the front-to-back verdict.
 
@@ -3379,9 +3613,10 @@ def ladle_figure(d):
     ax_bars.set_xticklabels(d.bar_elements)
     ax_bars.set_ylabel("content  (wt %)")
     ax_bars.set_title("Alloy to grade — trim the lean tap into the 4140 window", fontsize=10.4)
-    ax_bars.legend(fontsize=8.4, loc="upper right")
+    ax_bars.set_ylim(0.0, 1.45)
+    ax_bars.legend(fontsize=8.6, loc="upper right", ncol=3)
     ax_bars.grid(True, axis="y", alpha=0.22)
-    ax_bars.annotate("4140 window\n(SAE J404)", (x[0] - 0.42, d.window_hi[0]), textcoords="offset points",
+    ax_bars.annotate("4140 window (SAE J404)", (x[0] - 0.42, d.window_hi[0]), textcoords="offset points",
                      xytext=(2, 4), fontsize=7.6, color="#5a8a3c")
 
     # --- top-right: landed Cr vs the actual recovery ------------------------- #
@@ -3390,13 +3625,13 @@ def ladle_figure(d):
     ax_rec.plot(rr, d.cr_vs_recovery, color="0.25", lw=2.4, zorder=3)
     ax_rec.axhline(d.cr_floor, color=warn, ls="--", lw=1.5, zorder=2)
     ax_rec.annotate(f"4140 Cr floor ({d.cr_floor:.2f} %) — below ⇒ off grade", (rr[-1], d.cr_floor),
-                    ha="right", va="bottom", fontsize=8.2, color=warn)
+                    textcoords="offset points", xytext=(0, -4), ha="right", va="top", fontsize=8.4, color=warn)
     for label, (ratio, cr, _fM), color in [("on-grade", d.good_point, good_c),
                                             ("under-recovered", d.bad_point, warn)]:
         ax_rec.plot([ratio * 100.0], [cr], "o", color=color, ms=11, zorder=5)
         ax_rec.annotate(f"{label}\nCr {cr:.2f} %", (ratio * 100.0, cr), textcoords="offset points",
-                        xytext=(6, -2 if color == warn else 8), fontsize=8.2, color=color,
-                        ha="left", va="top" if color == warn else "bottom")
+                        xytext=(8, -4) if color == warn else (-10, 2), fontsize=8.4, color=color,
+                        ha="left" if color == warn else "right", va="top" if color == warn else "bottom")
     ax_rec.set_xlabel("actual Cr/Mo recovery  (% of the assumed yield the trim was sized for)")
     ax_rec.set_ylabel("landed chromium  (wt %)")
     ax_rec.set_title("Recovery shortfall — size for one yield, deliver another → short", fontsize=10.4)
@@ -3405,8 +3640,8 @@ def ladle_figure(d):
     # --- bottom-left: martensite vs the landed Cr (the validated propagation) - #
     ax_prop.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
     ax_prop.axhspan(0.0, d.spec, color="#fdecea", alpha=0.55, zorder=0)
-    ax_prop.annotate(f"soft-core spec (≥ {d.spec:.0%} M)", (0.5, d.spec), xycoords=("axes fraction", "data"),
-                     ha="center", va="bottom", fontsize=8.4, color="0.3")
+    ax_prop.annotate(f"soft-core spec (≥ {d.spec:.0%} M)", (0.02, d.spec), xycoords=("axes fraction", "data"),
+                     ha="left", va="bottom", fontsize=8.4, color="0.3")
     ax_prop.axvline(d.cr_floor, color=warn, ls=":", lw=1.6, zorder=2)
     ax_prop.annotate("4140 Cr floor", (d.cr_floor, 0.05), textcoords="offset points", xytext=(5, 0),
                      fontsize=8.0, color=warn, ha="left")
@@ -3418,7 +3653,7 @@ def ladle_figure(d):
                          ha="center", fontsize=8.6, color=color, fontweight="bold")
     ax_prop.set_xlabel("landed chromium  (wt %)")
     ax_prop.set_ylabel("core martensite fraction")
-    ax_prop.set_ylim(0.0, 1.05)
+    ax_prop.set_ylim(0.0, 1.12)
     ax_prop.set_title("Validated axis — under-trim Cr → soft core (same oil quench)", fontsize=10.4)
     ax_prop.grid(True, alpha=0.25)
 
@@ -3429,26 +3664,27 @@ def ladle_figure(d):
     colors = [good_c, warn]
     bars = ax_verdict.bar(xv, fM, 0.5, color=colors, zorder=3)
     ax_verdict.axhline(d.spec, color="0.35", ls="--", lw=1.6, zorder=2)
-    ax_verdict.annotate(f"≥ {d.spec:.0%} martensite spec", (1.0, d.spec), xycoords=("axes fraction", "data"),
-                        ha="right", va="bottom", fontsize=8.2, color="0.3")
+    ax_verdict.annotate(f"spec ≥ {d.spec:.0%}", (0.5, d.spec), xycoords=("axes fraction", "data"),
+                        ha="center", va="bottom", fontsize=8.2, color="0.3")
     flag_text = ["through-hardens\non grade ✓", f"off-grade + soft-core\n{d.bad_HV:.0f} HV vs {d.good_HV:.0f}"]
     for bar, val, txt, color in zip(bars, fM, flag_text, colors):
         ax_verdict.annotate(f"{val:.0%} M\n{txt}", (bar.get_x() + bar.get_width() / 2, val),
-                            textcoords="offset points", xytext=(0, 6), ha="center", va="bottom",
-                            fontsize=8.4, color=color, fontweight="bold")
+                            textcoords="offset points", xytext=(0, -8), ha="center", va="top",
+                            fontsize=9.2, color="white", fontweight="bold")
     ax_verdict.set_xticks(xv)
     ax_verdict.set_xticklabels(groups)
     ax_verdict.set_ylim(0.0, 1.15)
     ax_verdict.set_ylabel("core martensite fraction")
-    ax_verdict.set_title("One mistake, two flags — F3 off-grade + back-end soft core", fontsize=10.4)
+    ax_verdict.set_title("One mistake, two flags — off grade and a soft core", fontsize=10.4)
     ax_verdict.grid(True, axis="y", alpha=0.22)
 
-    fig.suptitle("F3 — ladle trim: the alloy goes in, and recovery decides whether the heat lands on grade",
+    fig.suptitle("Ladle trim: the alloy goes in, and recovery decides whether the heat lands on grade",
                  fontsize=12.4, fontweight="bold")
     fig.subplots_adjust(left=0.07, right=0.97, top=0.92, bottom=0.07, hspace=0.30, wspace=0.22)
     return fig
 
 
+@house_style
 def carbon_carry_in_figure(d):
     """The carbon-carry-in artifact: same trim, the ferroalloy carbon grade decides the heat's carbon.
 
@@ -3482,17 +3718,16 @@ def carbon_carry_in_figure(d):
     for xi, c in zip(x, d.bar_carbon):
         off = c > hi + 1e-9
         ax_bar.annotate(f"{c:.2f} %{chr(10) + 'OFF GRADE' if off else ''}", (xi, c),
-                        textcoords="offset points", xytext=(0, 4), ha="center", va="bottom",
-                        fontsize=9, fontweight="bold", color=warn if off else "0.25")
+                        textcoords="offset points", xytext=(0, -7), ha="center", va="top",
+                        fontsize=9.5, fontweight="bold", color="0.15" if xi == 0 else "white")
     # the carry-in magnitude — a vertical double-arrow at the HC bar, labelled with the bar-to-bar delta it
     # actually spans (bath-diluted, ~0.16) so the arrow's length and its label agree; the ~0.18 %C heat-mass
     # quantity (carbon_pickup_pct) lives in the prose / README where that basis is the right one.
     bar_delta = d.hc_C - d.lc_C
-    ax_bar.annotate("", (1.72, d.hc_C), (1.72, d.lc_C),
+    ax_bar.annotate("", (1.62, d.hc_C), (1.62, d.lc_C),
                     arrowprops=dict(arrowstyle="<->", color=warn, lw=1.6))
-    ax_bar.annotate(f"+{bar_delta:.2f} %C\ncarry-in\n(HC FeCr/FeMn,\n~{bar_delta / d.tap_C:.0%} of\n"
-                    f"the grade's C)", (1.66, (d.lc_C + d.hc_C) / 2), ha="right", va="center",
-                    fontsize=7.8, color=warn)
+    ax_bar.annotate(f"+{bar_delta:.2f} %C carry-in\n(HC FeCr/FeMn, ~{bar_delta / d.tap_C:.0%}\nof the grade's C)",
+                    (1.57, d.hc_C), ha="right", va="top", fontsize=8.4, color=warn)
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(d.bar_labels, fontsize=8.6)
     ax_bar.set_ylabel("bath carbon  (wt %)")
@@ -3509,8 +3744,8 @@ def carbon_carry_in_figure(d):
                                 ("high-carbon trim\n(off grade)", d.hc_C, d.hc_HV, warn)]:
         ax_prop.plot([C], [HV], "o", color=color, ms=12, mec="0.2", mew=1.2, zorder=5)
         ax_prop.annotate(f"{label}\n{C:.2f} %C → {HV:.0f} HV", (C, HV), textcoords="offset points",
-                         xytext=(8, -6 if color == warn else 10), ha="left",
-                         va="top" if color == warn else "bottom", fontsize=8.2, color=color, fontweight="bold")
+                         xytext=(10, -8), ha="left",
+                         va="top", fontsize=8.4, color=color, fontweight="bold")
     ax_prop.set_xlabel("bath carbon  (wt %)")
     ax_prop.set_ylabel("as-quenched core hardness  (HV)")
     ax_prop.set_title("The carry-in rides the validated hardness axis off-grade", fontsize=10.6)
@@ -3522,6 +3757,7 @@ def carbon_carry_in_figure(d):
     return fig
 
 
+@house_style
 def deox_recovery_figure(d):
     """The F2→F3 seam artifact: the bath's dissolved oxygen taxes the *oxidizable* trim alloys' recovery.
 
@@ -3550,13 +3786,13 @@ def deox_recovery_figure(d):
         lw = 2.8 if el_role[e] == "oxidizable" else 1.8
         ax_sel.plot(d.oxygen_grid, d.rec_curves[e], color=el_color[e], lw=lw, ls=ls,
                     label=f"{e} ({el_role[e]})")
-    for O, tag, col in [(d.well_point_O, "well-killed", "#1f6f3c"), (d.under_point_O, "under-killed", "#c0392b")]:
+    for O, tag, col in [(d.well_point_O, "well-killed", GOOD_COLOR), (d.under_point_O, "under-killed", "#c0392b")]:
         ax_sel.axvline(O, color=col, lw=1.2, ls=":", alpha=0.8)
-        ax_sel.annotate(f"{tag}\n{O:.0f} ppm", (O, 0.842), xycoords=("data", "axes fraction"),
-                        ha="center", va="bottom", fontsize=7.8, color=col)
+        ax_sel.annotate(f"{tag}\n{O:.0f} ppm", (O, 0.99), xycoords=("data", "axes fraction"),
+                        textcoords="offset points", xytext=(4, 0), ha="left", va="top", fontsize=8.4, color=col)
     ax_sel.set_xlabel("bath dissolved oxygen at trim  (ppm)")
     ax_sel.set_ylabel("alloy recovery  η")
-    ax_sel.set_ylim(0.83, 1.0)
+    ax_sel.set_ylim(0.82, 1.0)
     ax_sel.set_xlim(0.0, float(d.oxygen_grid[-1]))
     ax_sel.set_title("Dissolved oxygen taxes the oxidizable alloys — not the noble ones", fontsize=10.4)
     ax_sel.legend(fontsize=8.0, loc="lower left", ncol=2)
@@ -3574,20 +3810,22 @@ def deox_recovery_figure(d):
         O, Mn = d.operating[g]
         ax_land.plot([O], [Mn], "o", color=col, ms=11, mec="0.2", mew=1.2, zorder=5)
         ax_land.annotate(f"under-killed\n{O:.0f} ppm → {Mn:.3f} %", (O, Mn), textcoords="offset points",
-                         xytext=(7, 8), ha="left", va="bottom", fontsize=7.8, color=col, fontweight="bold")
+                         xytext=(7, 9), ha="left" if O < 0.6 * d.oxygen_grid[-1] else "right", va="bottom",
+                         fontsize=8.4, color=col, fontweight="bold")
     ax_land.set_xlabel("bath dissolved oxygen at trim  (ppm)")
     ax_land.set_ylabel("landed manganese  (wt %)")
     ax_land.set_xlim(0.0, float(d.oxygen_grid[-1]))
     ax_land.set_title("Landed Mn dips with oxygen but stays in-window (sub-window tax)", fontsize=10.4)
-    ax_land.legend(fontsize=8.4, loc="center right")
+    ax_land.legend(fontsize=8.6, loc="center left", bbox_to_anchor=(0.0, 0.62))
     ax_land.grid(True, alpha=0.25)
 
-    fig.suptitle("The F2→F3 seam — dissolved oxygen taxes the oxidizable trim, but only modestly",
+    fig.suptitle("Kill before you trim — dissolved oxygen taxes the oxidizable alloys, but only modestly",
                  fontsize=12.2, fontweight="bold")
     fig.subplots_adjust(left=0.07, right=0.97, top=0.88, bottom=0.12, wspace=0.22)
     return fig
 
 
+@house_style
 def sulfide_morphology_figure(d):
     """The signed-sulfur artifact: the same MnS, a free-machining asset and a through-thickness liability.
 
@@ -3595,8 +3833,8 @@ def sulfide_morphology_figure(d):
     draws, ADR 0002). Four panels:
 
     * **top-left — one MnS, two opposite signs (the centerpiece).** Against the MnS volume fraction: the
-      machinability index *rises* (green, left axis — the good half) while the short-transverse toughness
-      ratio of *elongated* MnS *falls* (red, right axis — the bad half); globular MnS (grey dashed) stays
+      machinability index *rises* (teal, upper panel — the good half) while the short-transverse toughness
+      ratio of *elongated* MnS *falls* (red, lower panel — the bad half); globular MnS (grey dashed) stays
       isotropic. The free-machining floor (vertical) and the toughness acceptance line (horizontal) bound the
       readings — one number read with opposite signs, by construction.
     * **top-right — the hero, the shape-control lever.** The *same* resulfurized heat's short-transverse
@@ -3612,41 +3850,42 @@ def sulfide_morphology_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_signed, ax_hero), (ax_split, ax_plane)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
     rolled, globular, plain = d.readings[0], d.readings[1], d.readings[2]
+    ax_signed, ax_t = _split_panel(ax_signed)
     floor, t_spec = d.free_machining_floor_volpct, d.transverse_spec
 
     # --- top-left: one MnS, two opposite signs -------------------------------- #
     ax_signed.axvspan(floor, d.volpct_grid[-1], color=good, alpha=0.06)
     ax_signed.plot(d.volpct_grid, d.machinability_curve, color=good, lw=2.8, label="machinability (good)")
     ax_signed.axvline(floor, color=good, ls=":", lw=1.5)
-    ax_signed.annotate(f"free-machining\nfloor {floor:.2f} vol %", (floor, ax_signed.get_ylim()[1]),
-                       textcoords="offset points", xytext=(6, -28), fontsize=8.0, color=good)
-    ax_signed.set_xlabel("MnS volume fraction  (vol %)")
-    ax_signed.set_ylabel("machinability index  (×, MnS only)", color=good)
-    ax_signed.tick_params(axis="y", labelcolor=good)
+    ax_signed.annotate(f"free-machining\nfloor {floor:.2f} vol %", (floor, 0.97), xycoords=("data", "axes fraction"),
+                       textcoords="offset points", xytext=(6, 0), va="top", fontsize=8.4, color=good)
+    ax_signed.set_ylabel("machinability\nindex  (×)")
     ax_signed.set_xlim(0.0, d.volpct_grid[-1])
 
-    ax_t = ax_signed.twinx()
+    ax_t.axvspan(floor, d.volpct_grid[-1], color=good, alpha=0.06)
+    ax_t.axvline(floor, color=good, ls=":", lw=1.5)
+    ax_t.axvline(rolled[2], color="0.3", lw=1.1, alpha=0.6)
+    ax_t.grid(True, alpha=0.22)
+    ax_t.set_xlabel("MnS volume fraction  (vol %)")
     ax_t.plot(d.volpct_grid, d.transverse_elongated_curve, color=warn, lw=2.8,
-              label="short-transverse toughness, elongated (bad)")
+              label="elongated MnS (bad)")
     ax_t.plot(d.volpct_grid, d.transverse_globular_curve, color="0.5", ls="--", lw=2.0,
-              label="… globular (shape-controlled)")
+              label="globular MnS (shape-controlled)")
     ax_t.axhline(t_spec, color=warn, ls=":", lw=1.5)
-    ax_t.annotate(f"toughness acceptance line ({t_spec:.0%})", (0.02, t_spec), xycoords=("axes fraction", "data"),
-                  va="bottom", fontsize=8.0, color=warn)
-    ax_t.set_ylabel("short-transverse / longitudinal toughness", color=warn)
-    ax_t.tick_params(axis="y", labelcolor=warn)
-    ax_t.set_ylim(0.0, 1.05)
+    ax_t.annotate(f"acceptance line ({t_spec:.0%})", (0.02, t_spec), xycoords=("axes fraction", "data"),
+                  textcoords="offset points", xytext=(0, -3), va="top", fontsize=8.4, color=warn)
+    ax_t.set_ylabel("short-transverse /\nlongitudinal toughness")
+    ax_t.set_ylim(0.0, 1.08)
     # the resulfurized heat's MnS volume, where both signs are read
     ax_signed.axvline(rolled[2], color="0.3", lw=1.1, alpha=0.6)
-    ax_signed.annotate(f"1144\n{rolled[2]:.2f} vol %", (rolled[2], ax_signed.get_ylim()[0]),
-                       textcoords="offset points", xytext=(4, 6), fontsize=7.8, color="0.3")
+    ax_signed.annotate(f"1144\n{rolled[2]:.2f} vol %", (rolled[2], 0.04), xycoords=("data", "axes fraction"),
+                       textcoords="offset points", xytext=(5, 0), va="bottom", fontsize=8.2, color="0.3")
     ax_signed.set_title("One MnS, two opposite signs — machinability up, transverse\ntoughness down with the "
                         "same volume (by construction)", fontsize=10.2)
-    h1, l1 = ax_signed.get_legend_handles_labels()
-    h2, l2 = ax_t.get_legend_handles_labels()
-    ax_signed.legend(h1 + h2, l1 + l2, fontsize=7.6, loc="center right")
+    ax_signed.legend(fontsize=8.2, loc="center left", bbox_to_anchor=(0.2, 0.62))
+    ax_t.legend(fontsize=8.2, loc="lower left")
     ax_signed.grid(True, alpha=0.22)
 
     # --- top-right: the hero, shape-control lever ----------------------------- #
@@ -3655,12 +3894,12 @@ def sulfide_morphology_figure(d):
     ax_hero.bar(xh, [b[1] for b in bars], width=0.55, color=[warn if b[2] else good for b in bars],
                 edgecolor="0.25", zorder=3)
     ax_hero.axhline(t_spec, color="0.3", ls="--", lw=1.6, zorder=2)
-    ax_hero.annotate(f"acceptance line ({t_spec:.0%})", (0.98, t_spec), xycoords=("axes fraction", "data"),
-                     ha="right", va="bottom", fontsize=8.4, color="0.3")
+    ax_hero.annotate(f"acceptance\nline ({t_spec:.0%})", (0.5, t_spec), xycoords=("axes fraction", "data"),
+                     ha="center", va="bottom", fontsize=8.4, color="0.3")
     for xi, (_lab, val, aniso) in zip(xh, bars):
         ax_hero.annotate(f"{val:.0%}\n{'ANISOTROPIC' if aniso else 'isotropic'}", (xi, val),
-                         textcoords="offset points", xytext=(0, 4), ha="center", va="bottom",
-                         fontsize=9, fontweight="bold", color=warn if aniso else good)
+                         textcoords="offset points", xytext=(0, -7), ha="center", va="top",
+                         fontsize=9.5, fontweight="bold", color="white")
     ax_hero.set_xticks(xh)
     ax_hero.set_xticklabels([b[0] for b in bars], fontsize=8.6)
     ax_hero.set_ylabel("short-transverse / longitudinal toughness")
@@ -3692,7 +3931,7 @@ def sulfide_morphology_figure(d):
     fm_floor_x = _machinability_at_floor(d)              # machinability index at the free-machining floor
     x_max = max(rolled[3], globular[3], plain[3]) * 1.12
     ax_plane.set_xlim(1.0, x_max)
-    ax_plane.axhspan(t_spec, 1.1, color=good, alpha=0.05)          # tough enough (through-thickness)
+    ax_plane.axhspan(t_spec, 1.2, color=good, alpha=0.05)          # tough enough (through-thickness)
     ax_plane.axvspan(fm_floor_x, x_max, color=good, alpha=0.05)    # free-machining enough
     ax_plane.axvline(fm_floor_x, color=good, ls=":", lw=1.4)
     ax_plane.axhline(t_spec, color=warn, ls=":", lw=1.4)
@@ -3700,17 +3939,18 @@ def sulfide_morphology_figure(d):
            ("1144 shape-controlled", globular, good)]
     for label, r, color in pts:
         ax_plane.plot([r[3]], [r[5]], "o", ms=13, color=color, mec="0.2", mew=1.2, zorder=5)
-        ax_plane.annotate(label, (r[3], r[5]), textcoords="offset points", xytext=(8, 6), fontsize=8.0,
-                          color=color, fontweight="bold")
+        ax_plane.annotate(label, (r[3], r[5]), textcoords="offset points",
+                          xytext=(10, 0) if r is plain else (-10, 0), ha="left" if r is plain else "right",
+                          va="center", fontsize=8.6, color=color, fontweight="bold")
     ax_plane.annotate("", (globular[3], globular[5]), (rolled[3], rolled[5]),
                       arrowprops=dict(arrowstyle="->", color=good, lw=1.8))
     ax_plane.annotate("shape\ncontrol", ((rolled[3] + globular[3]) / 2, (rolled[5] + globular[5]) / 2),
-                      textcoords="offset points", xytext=(8, -2), fontsize=7.8, color=good)
-    ax_plane.annotate("good corner\n(machinable + tough)", (0.97, 0.97), xycoords="axes fraction",
-                      ha="right", va="top", fontsize=8.0, color="#5a8a3c")
+                      textcoords="offset points", xytext=(-8, 0), ha="right", va="center", fontsize=8.4, color=good)
+    ax_plane.annotate("good corner — machinable and tough", (0.97, 0.985), xycoords="axes fraction",
+                      ha="right", va="top", fontsize=8.4, color=good)
     ax_plane.set_xlabel("machinability index  (×, MnS only)")
     ax_plane.set_ylabel("short-transverse / longitudinal toughness")
-    ax_plane.set_ylim(0.0, 1.1)
+    ax_plane.set_ylim(0.0, 1.2)
     ax_plane.set_title("The trade-off plane — shape control reaches the good corner\nthat low or high sulfur "
                        "alone cannot", fontsize=10.2)
     ax_plane.grid(True, alpha=0.25)
@@ -3728,6 +3968,7 @@ def _machinability_at_floor(d):
     )
 
 
+@house_style
 def wootz_figure(d):
     """The wootz / Damascus artifact: same ultra-high-carbon steel, the trace vanadium decides the pattern.
 
@@ -3747,7 +3988,7 @@ def wootz_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_hero, ax_gates), (ax_window, ax_scheil)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
     genuine, clean, plain, too_hot = d.readings
 
     # --- top-left: the hero — same steel, the trace V decides --------------------- #
@@ -3785,12 +4026,14 @@ def wootz_figure(d):
         rows.append((name, [g_carbon, g_former, g_forge], patterned, failed))
     ncol = len(gate_names)
     nrow = len(rows)
-    x0, y0, dx, dy = 0.30, 0.82, 0.165, 0.165
+    x0, y0, dx, dy = 0.38, 0.78, 0.175, 0.20
     for j, gn in enumerate(gate_names):
-        ax_gates.text(x0 + j * dx, y0 + 0.10, gn, ha="center", va="center", fontsize=8.0, fontweight="bold")
+        ax_gates.text(x0 + j * dx, y0 + 0.13, gn, ha="center", va="center", fontsize=8.6, fontweight="bold")
     for i, (name, gates, patterned, failed) in enumerate(rows):
         yy = y0 - i * dy
-        ax_gates.text(x0 - 0.04, yy, name, ha="right", va="center", fontsize=8.2)
+        if gates == [True, True, False]:                # the same good cake, taken above A_cm
+            name = f"{name.split(' (')[0]}, forged too hot"
+        ax_gates.text(x0 - 0.07, yy, name, ha="right", va="center", fontsize=8.8)
         for j, g in enumerate(gates):
             ax_gates.text(x0 + j * dx, yy, "✓" if g else "✗", ha="center", va="center",
                           fontsize=13, color=good if g else warn, fontweight="bold")
@@ -3807,13 +4050,13 @@ def wootz_figure(d):
     lo, hi = d.window
     ax_window.axhspan(lo, hi, color=good, alpha=0.16, zorder=1, label="carbide-stable forging window")
     ax_window.axhline(d.acm_C, color=warn, ls="--", lw=1.8, zorder=2)
-    ax_window.annotate(f"A_cm = {d.acm_C:.0f} °C (cementite solvus)", (0.5, d.acm_C),
-                       xycoords=("axes fraction", "data"), ha="center", va="bottom", fontsize=8.4, color=warn)
+    ax_window.annotate(f"A_cm = {d.acm_C:.0f} °C (cementite solvus)", (0.99, d.acm_C),
+                       xycoords=("axes fraction", "data"), ha="right", va="bottom", fontsize=8.4, color=warn)
     ax_window.annotate(f"50–100 °C below A_cm\n({lo:.0f}–{hi:.0f} °C)", (0.04, (lo + hi) / 2),
                        xycoords=("axes fraction", "data"), ha="left", va="center", fontsize=8.4, color=good)
     ax_window.plot([1], [d.genuine_peak_C], "o", ms=12, color=good, zorder=4)
     ax_window.annotate(f"genuine peak {d.genuine_peak_C:.0f} °C\n→ pattern develops", (1, d.genuine_peak_C),
-                       textcoords="offset points", xytext=(-12, 0), ha="right", va="center", fontsize=8.2,
+                       textcoords="offset points", xytext=(14, 0), ha="left", va="center", fontsize=8.6,
                        color=good, fontweight="bold")
     ax_window.plot([1], [d.too_hot_peak_C], "X", ms=13, color=warn, zorder=4)
     ax_window.annotate(f"too hot {d.too_hot_peak_C:.0f} °C\n→ cementite dissolves", (1, d.too_hot_peak_C),
@@ -3853,6 +4096,7 @@ def wootz_figure(d):
     return fig
 
 
+@house_style
 def fracture_figure(d):
     """The quench-crack artifact: same residual field, the cleanliness decides — the inclusion as initiator.
 
@@ -3874,7 +4118,7 @@ def fracture_figure(d):
     import matplotlib.pyplot as plt
 
     fig, ((ax_hero, ax_window), (ax_route, ax_gate)) = plt.subplots(2, 2, figsize=(13.6, 9.6))
-    warn, good, blue, spec = "#c0392b", "#1f6f3c", "#2471a3", "#8e44ad"
+    warn, good, blue, spec = "#c0392b", GOOD_COLOR, "#2471a3", "#8e44ad"
     c, d_ = d.clean, d.dirty
     two_t_mm = 2.0 * d.half_thickness * 1000.0
 
@@ -3885,9 +4129,9 @@ def fracture_figure(d):
     cols = [warn if cr else good for cr in cracks]
     ax_hero.bar(xh, flaws, width=0.55, color=cols, edgecolor="0.25", zorder=3)
     ax_hero.axhline(d_.critical_flaw_um, color="0.3", ls="--", lw=1.8, zorder=2)
-    ax_hero.annotate(f"critical flaw √area_c = {d_.critical_flaw_um:.0f} µm\n(at {d_.surface_stress_MPa:+.0f} "
-                     f"MPa surface tension)", (0.98, d_.critical_flaw_um), xycoords=("axes fraction", "data"),
-                     ha="right", va="bottom", fontsize=8.4, color="0.3")
+    ax_hero.annotate(f"critical flaw\n√area_c = {d_.critical_flaw_um:.0f} µm\n(at {d_.surface_stress_MPa:+.0f} MPa)",
+                     (0.02, d_.critical_flaw_um), xycoords=("axes fraction", "data"),
+                     ha="left", va="bottom", fontsize=8.6, color="0.3")
     for xi, fl, cr in zip(xh, flaws, cracks):
         verdict = "QUENCH\nCRACK" if cr else "no crack"
         ax_hero.annotate(f"{fl:.0f} µm\n{verdict}", (xi, fl), textcoords="offset points", xytext=(0, 4),
@@ -3931,11 +4175,11 @@ def fracture_figure(d):
     ax_route.axhline(0.0, color="0.4", lw=1.0)
     for xi, a in zip(xr, (dd, dm)):
         verdict = "QUENCH CRACK" if a.cracks else "no crack"
-        va = "bottom" if a.surface_stress_MPa >= 0 else "top"
-        off = 4 if a.surface_stress_MPa >= 0 else -4
-        ax_route.annotate(f"{a.surface_stress_MPa:+.0f} MPa\n{verdict}", (xi, a.surface_stress_MPa),
+        va, off = "bottom", 4                    # above the bar (or above zero, for a compressive one)
+        ax_route.annotate(f"{a.surface_stress_MPa:+.0f} MPa\n{verdict}", (xi, max(a.surface_stress_MPa, 0.0)),
                           textcoords="offset points", xytext=(0, off), ha="center", va=va,
                           fontsize=9, fontweight="bold", color=warn if a.cracks else good)
+    ax_route.margins(y=0.16)
     ax_route.set_xticks(xr)
     ax_route.set_xticklabels(["direct quench", "martemper"], fontsize=9)
     ax_route.set_ylabel("surface residual stress  (MPa, tension +)")
@@ -3951,13 +4195,14 @@ def fracture_figure(d):
     ax_gate.plot([d.dirty_um], [d_.K_applied_MPa], "o", ms=10, color=warn, zorder=4, label="dirty (cracks)")
     ax_gate.axvline(d_.critical_flaw_um, color="0.5", ls=":", lw=1.4)
     ax_gate.annotate(f"√area_c {d_.critical_flaw_um:.0f} µm", (d_.critical_flaw_um, 0.05),
-                     xycoords=("data", "axes fraction"), rotation=90, va="bottom", ha="right",
-                     fontsize=8.0, color="0.4")
+                     xycoords=("data", "axes fraction"), textcoords="offset points", xytext=(5, 0),
+                     va="bottom", ha="left", fontsize=8.4, color="0.4")
     ax_gate.set_xlabel("flaw size  √area  (µm)")
     ax_gate.set_ylabel("stress intensity  K  (MPa√m)")
     ax_gate.set_title(f"The LEFM gate at {d_.surface_stress_MPa:+.0f} MPa — K crosses K_Ic\nat the critical "
                       "flaw size (Murakami surface defect)", fontsize=10.2)
-    ax_gate.legend(fontsize=7.8, loc="upper left")
+    ax_gate.set_ylim(top=1.3 * float(np.max(d.K_curve)))
+    ax_gate.legend(fontsize=8.0, loc="upper left", ncol=2)
     ax_gate.grid(True, alpha=0.22)
 
     fig.suptitle("Quench cracking — the inclusion as crack initiator: same residual field, the cleanliness "
@@ -3966,6 +4211,7 @@ def fracture_figure(d):
     return fig
 
 
+@house_style
 def slag_validation_figure(d):
     """The B3 artifact: cited C_S model vs an independent measured dataset (Nzotta 1998), two panels.
 
@@ -3982,7 +4228,7 @@ def slag_validation_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 5.7))
+    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 7.2))
     v = d.verdict
     edge_label, edge_T = v.edge.label, v.edge.T_K
     t_color = {1773: "#2471a3", 1823: "#16a085", 1873: "#e67e22", 1923: "#c0392b"}
@@ -3993,7 +4239,7 @@ def slag_validation_figure(d):
     # --- left: predicted vs measured log C_S ---------------------------------- #
     lo, hi = -4.6, -2.2
     ax_sc.fill_between([lo, hi], [lo - 0.301, hi - 0.301], [lo + 0.301, hi + 0.301],
-                       color="0.85", alpha=0.6, zorder=0, label="±factor-2")
+                       color="0.85", alpha=0.6, zorder=0, label="within ×2")
     ax_sc.plot([lo, hi], [lo, hi], color="0.4", ls="--", lw=1.2, zorder=1, label="perfect (1:1)")
     ax_sc.scatter([r.measured for r in d.mno], [r.predicted for r in d.mno], s=42, marker="x",
                   color="0.55", lw=1.4, zorder=2, label="MnO tier (fitted Lambda — ×5 high)")
@@ -4009,20 +4255,20 @@ def slag_validation_figure(d):
         if is_edge(r):
             ax_sc.scatter([r.measured], [r.predicted], s=180, facecolors="none",
                           edgecolors="#c0392b", lw=2.0, zorder=5)
-            ax_sc.annotate(f"acidic edge {r.label} (1 pt)\n(Lambda={r.Lambda:.2f}, ×{10 ** abs(r.resid):.0f} low)",
-                           (r.measured, r.predicted), textcoords="offset points", xytext=(8, -2),
-                           fontsize=8.0, color="#c0392b", va="top")
+            ax_sc.annotate(f"acidic edge {r.label} (1 point)\nΛ = {r.Lambda:.2f}, ×{10 ** abs(r.resid):.0f} low",
+                           (r.measured, r.predicted), textcoords="offset points", xytext=(-14, 0),
+                           fontsize=8.4, color="#c0392b", va="center", ha="right")
     ax_sc.set_xlim(lo, hi); ax_sc.set_ylim(lo, hi)
     ax_sc.set_xlabel("measured  log10 C_S  (Nzotta 1998)")
     ax_sc.set_ylabel("predicted  log10 C_S  (Sosinsky-Sommerville)")
-    ax_sc.set_title("independent holdout hugs the 1:1 band — it CARRIES", fontsize=10.4)
+    ax_sc.set_title("independent holdout hugs the 1:1 band — it carries", fontsize=10.4)
     ax_sc.legend(loc="upper left", fontsize=7.4, framealpha=0.92)
     ax_sc.grid(True, alpha=0.2)
 
     # --- right: residual vs optical basicity (the diagnosis) ------------------ #
     ax_re.axhline(0.0, color="0.4", ls="--", lw=1.2, zorder=1)
     ax_re.fill_between([0.55, 0.80], [-0.301, -0.301], [0.301, 0.301], color="0.9", alpha=0.6,
-                       zorder=0, label="±factor-2")
+                       zorder=0, label="within ×2")
     ax_re.scatter([r.Lambda for r in d.mno], [r.resid for r in d.mno], s=42, marker="x",
                   color="0.55", lw=1.4, zorder=2)
     ax_re.scatter([r.Lambda for r in d.literature], [r.resid for r in d.literature], s=34,
@@ -4043,21 +4289,21 @@ def slag_validation_figure(d):
     ax_re.set_ylabel("log10(model / measured)")
     ax_re.set_title("the diagnosis: flat & tight where basic, breaks acid-side & on MnO", fontsize=10.4)
     ranks = " ".join(f"{T:.0f}K rho={rho:+.0f}" for T, (rho, n) in v.ranking.items())
-    ax_re.annotate(
+    _note_below(ax_re,
         "VERDICT — holdout-validated (basic domain):\n"
         "  4 basic compositions, each ~×1.4, x 3 temperatures\n"
         "  T-slope reproduced (indep. axis): ~+0.44 model vs +0.47 meas / 100 K\n"
         f"  (within-T ranking {ranks} — supporting footnote)",
-        (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom", fontsize=7.6,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#eafaf1", ec="#16a085", alpha=0.92))
+        edge="#16a085", face="#f1fbf6")
     ax_re.legend(loc="upper left", fontsize=7.6, framealpha=0.9)
 
-    fig.suptitle("B3 — front-end validation: the cited sulfide-capacity model holds out-of-sample "
+    fig.suptitle("The cited sulfide-capacity model holds out-of-sample "
                  "(Nzotta 1998), within the basic domain", fontsize=11.0, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.12, wspace=0.22)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.27, wspace=0.22)
     return fig
 
 
+@house_style
 def slag_lp_validation_figure(d):
     """The B3 phosphorus artifact: cited Healy L_P model vs an independent measured dataset (Drain 2018).
 
@@ -4075,7 +4321,7 @@ def slag_lp_validation_figure(d):
     import matplotlib.pyplot as plt
     import statistics
 
-    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 5.7))
+    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 7.2))
     v = d.verdict
     # series in ascending basicity, cool → warm (blue moderate-lime → red high-lime)
     s_color = {"B2": "#2471a3", "R": "#16a085", "T": "#27ae60", "B4": "#e67e22", "B5": "#c0392b"}
@@ -4085,7 +4331,7 @@ def slag_lp_validation_figure(d):
     # --- left: predicted vs measured log L_P ---------------------------------- #
     lo, hi = 1.4, 3.2
     ax_sc.fill_between([lo, hi], [lo - 0.301, hi - 0.301], [lo + 0.301, hi + 0.301],
-                       color="0.85", alpha=0.6, zorder=0, label="±factor-2")
+                       color="0.85", alpha=0.6, zorder=0, label="within ×2")
     ax_sc.plot([lo, hi], [lo, hi], color="0.4", ls="--", lw=1.2, zorder=1, label="perfect (1:1)")
     seen = set()
     for r in d.holdout:
@@ -4103,7 +4349,7 @@ def slag_lp_validation_figure(d):
     # --- right: residual vs basicity (the diagnosis) -------------------------- #
     ax_re.axhline(0.0, color="0.4", ls="--", lw=1.2, zorder=1)
     ax_re.fill_between([1.5, 6.0], [-0.301, -0.301], [0.301, 0.301], color="0.9", alpha=0.6,
-                       zorder=0, label="±factor-2")
+                       zorder=0, label="within ×2")
     for r in d.holdout:
         ax_re.scatter([r.v_ratio], [r.resid], s=52, color=s_color.get(r.series, "0.3"),
                       edgecolor="0.2", lw=0.5, zorder=3)
@@ -4117,21 +4363,20 @@ def slag_lp_validation_figure(d):
     ax_re.set_ylabel("log10(model / measured)")
     ax_re.set_title("the diagnosis: bias climbs with basicity (linear-CaO term won't saturate)", fontsize=10.2)
     lo_b, hi_b = v.by_lime["low"], v.by_lime["high"]
-    ax_re.annotate(
+    _note_below(ax_re,
         "VERDICT — benchmarked, with a MEASURED bias map:\n"
         f"  near-exact at v≈2 (×{10 ** trend_r[0]:.2f}) → ~×2 at v≈5 (×{10 ** trend_r[-1]:.2f})\n"
         f"  %CaO<50 ×{10 ** lo_b[0]:.2f}  vs  %CaO≥55 ×{10 ** hi_b[0]:.2f}\n"
-        "  NOT upgraded to 'validated' — the high-lime over-prediction is real",
-        (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom", fontsize=7.6,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#f5eef8", ec="#8e44ad", alpha=0.92))
+        "  NOT upgraded to 'validated' — the high-lime over-prediction is real")
     ax_re.legend(loc="upper left", fontsize=7.6, framealpha=0.9)
 
-    fig.suptitle("B3 — front-end validation: the cited Healy phosphorus-partition model out-of-sample "
+    fig.suptitle("The cited Healy phosphorus-partition model out-of-sample "
                  "(Drain 2018) — benchmarked, over-predicts at high lime", fontsize=11.0, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.12, wspace=0.22)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.27, wspace=0.22)
     return fig
 
 
+@house_style
 def slag_lp2_validation_figure(d):
     """B3 phosphorus leg #2: the cited Healy L_P model vs a SECOND slag system (Suito & Inoue 1984).
 
@@ -4149,7 +4394,7 @@ def slag_lp2_validation_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 5.7))
+    fig, (ax_sc, ax_re) = plt.subplots(1, 2, figsize=(13.6, 7.2))
     v = d.verdict
     f_color = {"BaO": "#16a085", "Na2O": "#c0392b"}
     f_label = {"BaO": "BaO ≈ 4 %  (Table 1 — minor flux)", "Na2O": "Na₂O 7–13 %  (Table 2 — major base)"}
@@ -4157,7 +4402,7 @@ def slag_lp2_validation_figure(d):
     # --- left: predicted vs measured log L_P ---------------------------------- #
     lo, hi = -0.2, 2.7
     ax_sc.fill_between([lo, hi], [lo - 0.301, hi - 0.301], [lo + 0.301, hi + 0.301],
-                       color="0.85", alpha=0.6, zorder=0, label="±factor-2")
+                       color="0.85", alpha=0.6, zorder=0, label="within ×2")
     ax_sc.plot([lo, hi], [lo, hi], color="0.4", ls="--", lw=1.2, zorder=1, label="perfect (1:1)")
     seen = set()
     for r in d.residuals:
@@ -4176,7 +4421,7 @@ def slag_lp2_validation_figure(d):
     c = v.contrast
     ax_re.axhline(0.0, color="0.4", ls="--", lw=1.2, zorder=1)
     ax_re.fill_between([-2, 35], [-0.301, -0.301], [0.301, 0.301], color="0.9", alpha=0.6,
-                       zorder=0, label="±factor-2")
+                       zorder=0, label="within ×2")
     ax_re.axvspan(c.cao_lo, c.cao_hi, color="#f6ddcc", alpha=0.5, zorder=0,
                   label=f"matched-CaO window ({c.cao_lo:.0f}–{c.cao_hi:.0f} %)")
     for flux in ("BaO", "Na2O"):
@@ -4194,23 +4439,22 @@ def slag_lp2_validation_figure(d):
     ax_re.set_xlabel("slag  %CaO  (lime Healy can see)")
     ax_re.set_ylabel("log10(model / measured)")
     ax_re.set_title("the diagnosis: at fixed CaO, soda dephosphorizes more than Healy can see", fontsize=10.2)
-    ax_re.annotate(
+    _note_below(ax_re,
         "VERDICT — generalizes, plus a signed edge:\n"
         f"  BaO leg over-predicts ×{10 ** v.bao.mean_log:.2f} (~ Drain's ×1.5 — carries on a 2nd system)\n"
         f"  Na₂O leg under-predicts ×{10 ** v.na2o.mean_log:.2f} — Healy blind to soda's basicity\n"
         f"  soda gap ~{c.gap:+.1f} (~×5), order-consistent w/ CaO-equiv. {v.equiv_expectation:+.2f}\n"
-        "  (small window not Fe_t-matched — read ~×5, not a precise factor)",
-        (0.985, 0.97), xycoords="axes fraction", ha="right", va="top", fontsize=7.6,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#f5eef8", ec="#6c3483", alpha=0.92))
+        "  (small window not Fe_t-matched — read ~×5, not a precise factor)")
     ax_re.legend(loc="lower left", fontsize=7.2, framealpha=0.9)
 
-    fig.suptitle("B3 — front-end validation: the cited Healy phosphorus model on a SECOND slag system "
+    fig.suptitle("The cited Healy phosphorus model on a second slag system "
                  "(Suito & Inoue 1984) — carries (BaO), with a non-CaO-basicity edge (Na₂O)",
                  fontsize=10.6, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.12, wspace=0.22)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.27, wspace=0.22)
     return fig
 
 
+@house_style
 def slag_ls_validation_figure(d):
     """B3 sulfur metal-partition leg: PROBING the cited C_S→L_S conversion (Mohassab 2013).
 
@@ -4228,15 +4472,15 @@ def slag_ls_validation_figure(d):
     """
     import matplotlib.pyplot as plt
 
-    fig, (ax_sc, ax_la) = plt.subplots(1, 2, figsize=(13.6, 5.7))
+    fig, (ax_sc, ax_la) = plt.subplots(1, 2, figsize=(13.6, 8.0))
     v = d.verdict
 
     # --- left: predicted vs measured log L_S ---------------------------------- #
     lo, hi = -1.6, 0.9
     ax_sc.fill_between([lo, hi], [lo - 1.0, hi - 1.0], [lo + 1.0, hi + 1.0],
-                       color="0.92", alpha=0.7, zorder=0, label="±factor-10")
+                       color="0.92", alpha=0.7, zorder=0, label="within ×10")
     ax_sc.fill_between([lo, hi], [lo - 0.301, hi - 0.301], [lo + 0.301, hi + 0.301],
-                       color="0.82", alpha=0.6, zorder=0, label="±factor-2")
+                       color="0.82", alpha=0.6, zorder=0, label="within ×2")
     ax_sc.plot([lo, hi], [lo, hi], color="0.4", ls="--", lw=1.2, zorder=1, label="perfect (1:1)")
     ax_sc.scatter([r.measured for r in d.h2o_residuals], [r.predicted for r in d.h2o_residuals],
                   s=42, color="#95a5a6", edgecolor="0.35", lw=0.5, zorder=3,
@@ -4270,9 +4514,9 @@ def slag_ls_validation_figure(d):
     water = lad["H2/H2O"].mean_log_ls - lad["CO/CO2"].mean_log_ls
     ax_la.annotate("", xy=(2, 10 ** lad["H2/H2O"].mean_log_ls), xytext=(0, 10 ** lad["CO/CO2"].mean_log_ls),
                    arrowprops=dict(arrowstyle="->", color="#6c3483", lw=1.8, ls=":"), zorder=4)
-    ax_la.text(1.0, 3.9, f"water raises\nL_S ~×{10 ** water:.0f}", fontsize=8.4, color="#6c3483",
+    ax_la.text(0.75, 3.5, f"water raises\nL_S ~×{10 ** water:.0f}", fontsize=8.4, color="#6c3483",
                ha="center", style="italic")
-    ax_la.annotate(
+    _note_below(ax_la,
         "VERDICT — order-of-magnitude PROBE, not an upgrade:\n"
         f"  clean CO/CO₂ grade under-predicts ×{10 ** v.co_gas.mean_log:.2f}"
         f" (gas) / ×{10 ** v.co_feo.mean_log:.2f} (FeO-anchor) — direction robust\n"
@@ -4281,18 +4525,17 @@ def slag_ls_validation_figure(d):
         "   • −log a_O slope inseparable from FeO basicity\n"
         "   • a_O standard-state offset (gas vs FeO-anchor ×2)\n"
         f"  anchor: metal_oxygen_for_feo reads ×{10 ** v.anchor.mean_log_ratio:.2f} low\n"
-        "  → L_S stays order-of-magnitude (ADR 0009); no engine touch",
-        (0.985, 0.97), xycoords="axes fraction", ha="right", va="top", fontsize=7.4,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#f5eef8", ec="#6c3483", alpha=0.93))
+        "  → L_S stays order-of-magnitude (ADR 0009)", dy=-0.17)
     ax_la.grid(True, axis="y", alpha=0.2)
 
-    fig.suptitle("B3 — front-end validation: PROBING the cited sulfur C_S→L_S conversion "
+    fig.suptitle("Probing the cited sulfur C_S→L_S conversion "
                  "(Mohassab 2013) — order-of-magnitude across a new regime, not an upgrade",
                  fontsize=10.6, fontweight="bold")
-    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.12, wspace=0.22)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.9, bottom=0.34, wspace=0.22)
     return fig
 
 
+@house_style
 def p_segregation_dbtt_figure(d):
     """A2-B: why grain.ITT_K_P is a flagged bracket — the two-gap GB-coverage mechanism (no tooth).
 
@@ -4316,7 +4559,7 @@ def p_segregation_dbtt_figure(d):
     from . import p_segregation_dbtt as ps
 
     s = d.summary
-    fig, (ax_cov, ax_mcl, ax_syn) = plt.subplots(1, 3, figsize=(16.6, 5.6))
+    fig, (ax_cov, ax_mcl, ax_syn) = plt.subplots(1, 3, figsize=(16.6, 6.8))
 
     # colours: IF (in-domain) cool blue; the SA508 family warm (by slope).
     col = {
@@ -4343,12 +4586,11 @@ def p_segregation_dbtt_figure(d):
                      fontsize=10.0)
     ax_cov.legend(loc="upper left", fontsize=7.6, framealpha=0.92)
     ax_cov.grid(True, alpha=0.2)
-    ax_cov.annotate("solid = IF (ferritic matrix) — but INTERGRANULAR P embrittlement (no solute C)\n"
-                    "            + the FITTED steel\n"
+    _note_below(ax_cov, "solid = IF (ferritic matrix) — but INTERGRANULAR P embrittlement (no solute C)\n"
+                    "        (and the steel the law was fitted on)\n"
                     "dashed = SA508-4N (tempered martensite) — intergranular\n"
-                    "ALL intergranular ≠ engine's transgranular law ⇒ no in-domain holdout ⇒ NO TOOTH",
-                    (0.97, 0.03), xycoords="axes fraction", ha="right", va="bottom", fontsize=7.2,
-                    bbox=dict(boxstyle="round,pad=0.4", fc="#fdf2e9", ec="#e67e22", alpha=0.93))
+                    "all intergranular ≠ the engine's transgranular law ⇒ no in-domain holdout",
+                edge="#e67e22", face="#fef8f2", fontsize=8.0)
 
     # --- middle: Gap 1 — McLean coverage vs bulk P (the flagged leg) ---------- #
     import numpy as np
@@ -4361,18 +4603,17 @@ def p_segregation_dbtt_figure(d):
     ys = [ps.mclean_gb_coverage(0.03, T) * 100 for T in (350.0, 550.0)]
     ax_mcl.annotate("", xy=(0.03, ys[0]), xytext=(0.03, ys[1]),
                     arrowprops=dict(arrowstyle="<->", color="#c0392b", lw=1.6))
-    ax_mcl.text(0.032, sum(ys) / 2, "one bulk P →\na RANGE of coverage\n(thermal history)",
-                fontsize=7.4, color="#c0392b", va="center")
+    ax_mcl.text(0.098, 0.35, "one bulk P → a range\nof coverage\n(thermal history)",
+                fontsize=8.2, color="#c0392b", va="bottom", ha="right")
     ax_mcl.set_xlim(0, 0.10)
     ax_mcl.set_xlabel("bulk phosphorus  (wt%)")
     ax_mcl.set_ylabel("GB coverage  (at%, McLean)")
     ax_mcl.set_title("Gap 1 — bulk P→coverage is the FLAGGED, underdetermined leg", fontsize=10.0)
     ax_mcl.legend(loc="upper left", fontsize=7.8, framealpha=0.92)
     ax_mcl.grid(True, alpha=0.2)
-    ax_mcl.annotate("absolute coverage UNDER-predicted by the single-solute isotherm\n"
+    _note_below(ax_mcl, "absolute coverage UNDER-predicted by the single-solute isotherm\n"
                     "→ used for sensitivity only, never as a coverage benchmark",
-                    (0.97, 0.03), xycoords="axes fraction", ha="right", va="bottom", fontsize=7.3,
-                    bbox=dict(boxstyle="round,pad=0.35", fc="#eaf2f8", ec="#2471a3", alpha=0.9))
+                edge="#2471a3", face="#f3f8fc", fontsize=8.0)
 
     # --- right: the synthesis — composed bulk slope vs T_seg over the bracket - #
     lo, hi = ps.BULK_SLOPE_BRACKET_C_PER_0P1
@@ -4391,22 +4632,22 @@ def p_segregation_dbtt_figure(d):
                      fontsize=10.0)
     ax_syn.legend(loc="upper right", fontsize=7.2, framealpha=0.92)
     ax_syn.grid(True, alpha=0.2)
-    ax_syn.annotate(
+    _note_below(ax_syn,
         "VERDICT — mechanism EXPLAINS the flag, pins nothing:\n"
         f"  composed span {s.composed_min:.0f}–{s.composed_max:.0f} °C/0.1wt% "
         f"(×{s.composed_max / s.composed_min:.0f}) straddles 40–78\n"
         "  = per-steel slope (×4.3) × thermal-history enrichment (×5)\n"
         "  two non-universal factors ⇒ ITT_K_P can only be a BRACKET\n"
-        "  no in-domain holdout ⇒ NO TOOTH; no engine touch (ADR 0010)",
-        (0.5, 0.02), xycoords="axes fraction", ha="center", va="bottom", fontsize=7.4,
-        bbox=dict(boxstyle="round,pad=0.4", fc="#e8f8f5", ec="#148f77", alpha=0.94))
+        "  no in-domain holdout ⇒ the engine is unchanged (ADR 0010)",
+        edge="#148f77", face="#f1fbf9", fontsize=8.0)
 
-    fig.suptitle("A2-B — why phosphorus' bulk DBTT slope (grain.ITT_K_P) stays FLAGGED: the "
-                 "grain-boundary-coverage mechanism (no tooth)", fontsize=11.0, fontweight="bold")
-    fig.subplots_adjust(left=0.055, right=0.99, top=0.9, bottom=0.12, wspace=0.24)
+    fig.suptitle("Why phosphorus' bulk DBTT slope stays a flagged value: the "
+                 "grain-boundary-coverage mechanism explains it but cannot pin it", fontsize=11.0, fontweight="bold")
+    fig.subplots_adjust(left=0.055, right=0.99, top=0.9, bottom=0.29, wspace=0.24)
     return fig
 
 
+@house_style
 def identifiability_figure(d):
     """The co-variation wall, computed — three panels, one per wall (:mod:`steel.identifiability`).
 
@@ -4473,6 +4714,7 @@ def _identifiability_fix_rows(w):
 # --------------------------------------------------------------------------- #
 # Display helpers for the interactive surfaces (the Streamlit apps)
 # --------------------------------------------------------------------------- #
+@house_style
 def release_figure(fig: "plt.Figure") -> "plt.Figure":
     """Drop pyplot's global-registry hold on a built figure and hand it back, still renderable.
 

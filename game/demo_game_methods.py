@@ -57,7 +57,7 @@ class MethodsDemo:
 
     def for_ore(self, ore: pr.Ore) -> list[EraOutcome]:
         """The era ladder (oldest → newest) for one ore — the purity ramp the figure draws."""
-        return [o for o in self.outcomes if o.ore is ore]
+        return [o for o in self.outcomes if o.ore == ore]
 
 
 def _play(method: pr.Method, ore: pr.Ore) -> EraOutcome:

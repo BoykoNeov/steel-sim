@@ -52,4 +52,4 @@ def test_figure_builds(demo):
     matplotlib.use("Agg")
     from steel.plots import sulfide_morphology_figure
     fig = sulfide_morphology_figure(demo)
-    assert len(fig.axes) == 5                                     # four panels + one twin axis (top-left)
+    assert len(fig.axes) == 5                                     # four panels, the top-left one split in two

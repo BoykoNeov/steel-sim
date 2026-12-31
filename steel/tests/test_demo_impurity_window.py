@@ -75,5 +75,5 @@ def test_impurity_window_figure_builds():
     from steel.plots import impurity_window_figure
 
     fig = impurity_window_figure(compute())
-    assert len(fig.axes) >= 4                 # P→DBTT (+ twin yield), S→red-short, foil, window
+    assert len(fig.axes) >= 4                 # P→DBTT (yield stacked below), S→red-short, foil, window
     plt.pyplot.close(fig)

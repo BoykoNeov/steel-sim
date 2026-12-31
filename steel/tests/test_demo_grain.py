@@ -48,5 +48,5 @@ def test_grain_figure_builds():
     fine, coarse = compute()
     fig = grain_figure(fine, coarse, DEMO_STEEL_C, DEMO_STEEL_COMP, name="1018")
     # three panels (co-benefit / lever comparison / overheating), two of them with a twin axis.
-    assert len(fig.axes) == 5                       # 3 primary + 2 twinx
+    assert len(fig.axes) == 5                       # 3 columns, two of them split into stacked panels
     plt.pyplot.close(fig)
