@@ -53,8 +53,8 @@ _VIZ_HINT = "Install the figure: `pip install -e .[viz,app]`"
 
 #: The two playable routes (Slice 3). They are siblings, not one generalized chain: the converter route
 #: makes ONE product judged by one spec; the crucible arc makes four, each judged by its own.
-CONVERTER_ROUTE = "Converter route — make modern alloy steel (4140)"
-CRUCIBLE_ROUTE = "Crucible arc — wrought iron, blister, crucible steel, wootz"
+CONVERTER_ROUTE = "Modern alloy steel (4140) — choose an era of steelmaking and an ore"
+CRUCIBLE_ROUTE = "Before the converter — wrought iron, blister steel, crucible steel or wootz"
 
 
 def _why_cards(st, knob: str, *, carbon_target: float | None = None) -> None:
@@ -126,7 +126,7 @@ def _render_decision(st, state: gs.GameState, stage: gs.Stage) -> dict:
 
 def _trail_block(st, heat) -> None:
     """Render the live provenance trail — the post-mortem the spine builds for free."""
-    st.markdown("##### Provenance trail — one Heat, the whole chain")
+    st.markdown("##### What this heat has been through")
     for step in heat.history:
         mark = "·" if step.in_spec is None else ("✓" if step.in_spec else "✗")
         st.markdown(f"{mark} **{step.name}** — {step.summary}")
@@ -145,8 +145,7 @@ def _post_mortem_block(st, r: dict) -> None:
             st.caption(c["detail"])
     elif not r["sound"]:
         st.caption("Off the grade window — the blow or the trim put the composition out of spec.")
-    st.caption("Every verdict is the sealed engines' own, read off the one Heat you played — the game adds "
-               "no physics (`game.md` §2).")
+    st.caption("The verdict is computed from the heat you played — nothing here is scripted.")
 
 
 def _method_panel(st, method: pr.Method) -> None:
@@ -184,7 +183,7 @@ def _start_screen(st) -> None:
     st.caption(ore.note)
 
     educational = st.checkbox(
-        "Educational mode — a why-card on every decision, the validated targets named", value=False,
+        "Explain each decision as I go", value=False,
         help="An information overlay only: it explains more, it does not change the physics or difficulty.",
     )
     st.markdown(tc.intro_text(educational))
@@ -207,7 +206,7 @@ def _play_screen(st, state: gs.GameState) -> None:
     st.caption(f"{state.method.year} · {state.method.era}.  Conquers: {state.method.conquers}.")
     if state.educational:
         _method_panel(st, state.method)
-    st.progress(state.stage / len(gs.STAGES), text=f"stage {state.stage} of {len(gs.STAGES)}")
+    st.progress(state.stage / len(gs.STAGES), text=f"{state.stage} of {len(gs.STAGES)} stages done")
 
     if not state.done:
         nxt = state.next_stage
@@ -294,7 +293,7 @@ def _arc_verdict_block(st, r: dict) -> None:
     for fail in r["failures"]:
         st.markdown(f"✗ {fail}")
     st.caption("Each product is judged by what it is FOR — wrought iron is not failed for being unable to "
-               "harden, and wootz is not judged on hardness at all (`game.md` §6, Slice 3).")
+               "harden, and wootz is not judged on hardness at all.")
 
 
 def _arc_start_screen(st) -> None:
@@ -322,7 +321,7 @@ def _arc_start_screen(st) -> None:
     st.caption(fuel.note)
 
     educational = st.checkbox(
-        "Educational mode — what is computed, what is asserted, what is not modelled", value=False,
+        "Explain what is computed and what is assumed", value=False,
         help="An information overlay only: it explains more, it does not change the physics or difficulty.",
     )
     if educational:
@@ -342,7 +341,7 @@ def _arc_play_screen(st, state) -> None:
     """The arc turn loop — run each stage, then judge by the chosen product's own win condition."""
     st.subheader(f"Making {state.target.name} — {state.ore.name} · {state.fuel.name}")
     st.caption(f"To win: {state.target.win}")
-    st.progress(state.stage / state.target.stages, text=f"stage {state.stage} of {state.target.stages}")
+    st.progress(state.stage / state.target.stages, text=f"{state.stage} of {state.target.stages} stages done")
 
     if not state.done:
         nxt = state.next_stage
@@ -368,12 +367,8 @@ def main() -> None:
     st.set_page_config(page_title="Steel — make one heat", layout="centered")
     st.title("Make one heat — ore to part")
     st.caption(
-        "A playable run of the validated production chain (Steel `game/` plan, Slice 3). Two routes: the "
-        "**converter route** makes modern alloy steel (4140) across the methods of history, with the "
-        "**purity-control ramp** as its difficulty curve; the **crucible arc** makes four *different "
-        "products* — wrought iron, blister steel, crucible cast steel and wootz — each judged by what that "
-        "product is FOR. Every number is produced by a model behind its own validation triad; the game only "
-        "chooses and threads the `Heat`."
+        "Run one heat of steel from raw charge to finished part. Every choice you make travels down the line, "
+        "and the part is judged at the end by the same models the rest of the project uses."
     )
 
     arc_state = st.session_state.get(_ARC_KEY)
@@ -385,7 +380,7 @@ def main() -> None:
         _play_screen(st, state)
         return
 
-    route = st.radio("Which route?", (CONVERTER_ROUTE, CRUCIBLE_ROUTE), index=0,
+    route = st.radio("What do you want to make?", (CONVERTER_ROUTE, CRUCIBLE_ROUTE), index=0,
                      format_func=lambda r: r)
     if route == CRUCIBLE_ROUTE:
         _arc_start_screen(st)

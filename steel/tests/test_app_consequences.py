@@ -13,7 +13,9 @@ four temper-embrittlement levers, the carbon-driven TME trough, the section-deci
 carbon-decides porosity, the segregation-amplified hot-tear) — not new numbers, so they cannot drift
 from the sealed models they re-compose.
 """
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -26,7 +28,9 @@ from steel import app_consequences as app
 def test_importing_app_consequences_does_not_import_streamlit():
     # The load-bearing discipline: the compute layer is headless and `import streamlit` is confined to
     # main(). If it imported at module top, the helpers (and this suite) would need the optional [app] extra.
-    assert "streamlit" not in sys.modules
+    # Asked of a clean interpreter: this process may have imported streamlit for other tests.
+    code = "import sys, steel.app_consequences; sys.exit('streamlit' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2]).returncode == 0
     assert callable(app.main)                       # the entry point exists, but we never call it
 
 

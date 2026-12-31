@@ -558,6 +558,17 @@ def residual_solves(steel: str, diameter_mm: float, medium: str, n_t: int = RESI
                    h_quench=cooling.MEDIA[medium], n_t=n_t)
 
 
+#: Below this a surface stress is numerical dust, not a state: name it stress-free rather than give it a sign.
+STRESS_FREE_MPA = 1.0
+
+
+def _stress_kind(sigma_MPa: float) -> str:
+    """The plain-words state of a surface stress — a mild quench reads "+0 MPa", which is not "tension"."""
+    if abs(sigma_MPa) <= STRESS_FREE_MPA:
+        return "essentially stress-free"
+    return "tension — crack-prone" if sigma_MPa > 0 else "compression — benign"
+
+
 def residual_readout(on, off, marte) -> dict:
     """Display strings for the residual-stress panel — the sign reversal, equilibrium, the route cut.
 
@@ -569,15 +580,16 @@ def residual_readout(on, off, marte) -> dict:
     peak = max(abs(on.peak_tension), abs(on.peak_compression)) / 1e6
     return {
         "surface_off": f"{off.surface_MPa:+.0f} MPa",
-        "surface_off_kind": "compression — benign" if off.surface_stress < 0 else "tension",
+        "surface_off_kind": _stress_kind(off.surface_MPa),
         "surface_on": f"{on.surface_MPa:+.0f} MPa",
-        "surface_on_kind": "tension — crack-prone" if on.surface_stress > 0 else "compression",
+        "surface_on_kind": _stress_kind(on.surface_MPa),
         "surface_marte": f"{marte.surface_MPa:+.0f} MPa",
+        "surface_marte_kind": _stress_kind(marte.surface_MPa),
         "center_on": f"{on.center_MPa:+.0f} MPa",
         "peak": f"{peak:.0f} MPa",
         "equilibrium": f"{on.mean_stress:.1e} Pa",
         "Ms": f"{on.Ms:.0f} °C",
-        "surface_tension": bool(on.surface_stress > 0),
+        "surface_tension": bool(on.surface_MPa > STRESS_FREE_MPA),
     }
 
 
@@ -824,18 +836,18 @@ def main() -> None:
     failure mode — matplotlib absent — is caught and turned into an ``st.info`` hint).
     """
     import streamlit as st
+    from steel._ui import metric_with_note, model_notes, show_figure
 
     st.set_page_config(page_title="Steel — cooling curve in, microstructure out",
                        layout="wide")
     st.title("Steel: cooling curve in, microstructure out")
     st.caption(
-        "A thin what-if skin on the validated sweep harness (Steel plan §9). Every number is "
-        "produced by a model sealed behind its own validation triad — this UI only turns the "
-        "knobs (ADR 0002)."
+        "Pick a steel and a heat treatment; read off the structure and the hardness. Companion apps: "
+        "`steel/app_making.py` (ore → billet) and `steel/app_consequences.py` (what goes wrong)."
     )
 
     # The entry-level on-ramp — open by default so a newcomer meets it, collapsible for the expert.
-    with st.expander("New to heat treatment? Start here — the 30-second mental model", expanded=True):
+    with st.expander("New to heat treatment? Start here — the 30-second mental model"):
         st.markdown(
             "**Steel is iron with a little carbon.** Heat it red-hot (~850 °C) and it becomes "
             "**austenite**, which dissolves the carbon. What happens in the seconds *after* you "
@@ -849,20 +861,6 @@ def main() -> None:
             "slowly.** Glossary: *pearlite* = soft layered ferrite + cementite (slow cooling); "
             "*bainite* = an intermediate product; *martensite* = hard, carbon trapped (fast quench)."
         )
-
-    # ---- sidebar: the knobs ------------------------------------------------ #
-    st.sidebar.header("What-if controls")
-    grade = st.sidebar.selectbox("Steel grade", GRADES,
-                                 index=GRADES.index("1080") if "1080" in GRADES else 0)
-    medium = st.sidebar.select_slider("Quench medium (slow → fast)", options=MEDIA, value="oil")
-    diameter_mm = st.sidebar.slider("Section size — cylinder diameter (mm)", 5, 100,
-                                    int(round(sweep.STANDARD_DIAMETER * 1000.0)))
-    diameter = diameter_mm / 1000.0
-    st.sidebar.markdown("---")
-    compare = st.sidebar.multiselect("Compare these grades", GRADES, default=DEFAULT_COMPARE)
-    temper_hours = st.sidebar.slider("Temper time (hours)", 0.25, 8.0, 1.0, 0.25)
-
-    viz_hint = "Install the figures: `pip install -e .[viz,app]`"
 
     # ---- caching: recompute only what a knob actually moved ------------------------------ #
     # Streamlit re-executes this whole function on every widget change. Un-cached, each slider move
@@ -897,540 +895,519 @@ def main() -> None:
     residual_overview_figure_c = memo_fig(residual_overview_figure)
     carburize_overview_figure_c = memo_fig(carburize_overview_figure)
 
-    def show(fig):
-        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
-        from steel.plots import figure_png
-        st.image(figure_png(fig), width="stretch")
+    tabs = st.tabs(["Quench & temper", "Compare grades", "Design a steel", "Jominy depth", "Grain size",
+                    "Austempering", "Bainite bay", "Martempering", "Residual stress", "Carburizing",
+                    "Find a recipe"])
 
-    # ---- section 1: one grade, the mechanism + the hardness readout -------- #
-    st.subheader(f"{grade}: same steel, four fates")
-    one = evaluate_one(grade, medium, diameter)
-    r = hardness_readout(one)
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric(f"Hardness in {medium}", r["HV"])
-    c1.caption(r["HRC"])                              # HRC as a plain gray line — not a metric delta
-    c2.metric("Tensile strength (UTS)", r["UTS"])
-    c3.metric("Dominant constituent", r["dominant"])
-    c4.metric("Cooling rate at 700 °C", r["Vr"])
-    st.caption(
-        f"Relative toughness index ≈ {r['toughness']} (a rough [0, 1] proxy that rises as the steel "
-        "softens) · UTS via the ISO-18265 hardness correlation, off-scale for as-quenched martensite."
-    )
-    if not r["lumped_valid"]:
-        st.warning(
-            f"This quench of a {diameter_mm:.0f} mm section exceeds the 0-D lumped-capacitance "
-            f"range (Biot = {r['biot']:.2f} ≥ 0.1) — a severe quench of a thick part needs the "
-            "Phase-2 spatial solve. The hardness shown is the 0-D estimate, flagged not trusted."
+    with tabs[0]:
+        # ---- section 1: one grade, the mechanism + the hardness readout -------- #
+        knobs = st.columns(3)
+        grade = knobs[0].selectbox("Steel grade", GRADES, index=GRADES.index("1080") if "1080" in GRADES else 0)
+        medium = knobs[1].select_slider("Quench medium (slow → fast)", options=MEDIA, value="oil")
+        diameter_mm = knobs[2].slider("Section size — cylinder diameter (mm)", 5, 100,
+                                      int(round(sweep.STANDARD_DIAMETER * 1000.0)))
+        diameter = diameter_mm / 1000.0
+        st.subheader(f"{grade}: same steel, four fates")
+        one = evaluate_one(grade, medium, diameter)
+        r = hardness_readout(one)
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(f"Hardness in {medium}", r["HV"])
+        c1.caption(r["HRC"])                              # HRC as a plain gray line — not a metric delta
+        c2.metric("Tensile strength (UTS)", r["UTS"])
+        c3.metric("Dominant constituent", r["dominant"])
+        c4.metric("Cooling rate at 700 °C", r["Vr"])
+        st.caption(
+            f"Relative toughness index ≈ {r['toughness']} (a rough [0, 1] proxy that rises as the steel "
+            "softens) · UTS via the ISO-18265 hardness correlation, off-scale for as-quenched martensite."
+        )
+        if not r["lumped_valid"]:
+            st.warning(
+                f"This quench of a {diameter_mm:.0f} mm section exceeds the 0-D lumped-capacitance "
+                f"range (Biot = {r['biot']:.2f} ≥ 0.1) — a severe quench of a thick part needs the "
+                "spatial solve (see the **Jominy depth** tab). The hardness shown is the 0-D estimate, flagged not trusted."
+            )
+
+        outcomes = single_steel_outcomes_c(grade, diameter)
+        show_figure(st, lambda: mechanism_figure_c(outcomes, grade))
+
+        with st.expander("⌬ Going deeper — the crystal structures behind the story"):
+            st.markdown(
+                "Everything above is really a story about **how iron atoms pack** and **where the "
+                "carbon goes**. Iron is *allotropic* — it changes crystal structure with temperature:\n\n"
+                "| Phase | Structure | Carbon it dissolves | Why |\n"
+                "|---|---|---|---|\n"
+                "| **Austenite (γ)** | **FCC** — face-centred cubic | up to **2.1 %** | close-packed, but its octahedral holes are *large* — carbon fits |\n"
+                "| **Ferrite (α)** | **BCC** — body-centred cubic | only **0.02 %** | looser packing, yet tiny distorted interstices — carbon barely fits |\n"
+                "| **Martensite (α′)** | **BCT** — body-centred *tetragonal* | all of it, **trapped** | BCC stretched along one axis by carbon it had no time to reject |\n\n"
+                "**This table is the whole hardness story.** You austenitize to reach FCC, which "
+                "*dissolves* the carbon. On cooling, iron wants to become BCC ferrite — which **can't "
+                "hold that carbon** — so it has to go somewhere, and *how fast you cool decides where*:\n\n"
+                "- **Slow** → carbon diffuses out into **cementite (Fe₃C)**; ferrite + cementite "
+                "lamellae = **pearlite** (soft).\n"
+                "- **Fast** → no time to diffuse; the FCC→BCC shear happens anyway but the carbon stays "
+                "**trapped**, stretching the lattice into **BCT martensite**. That trapped carbon + "
+                "lattice strain + a high dislocation density is *why martensite is hard*.\n\n"
+                "So \"miss the nose → martensite\" is really \"cool too fast for the carbon to "
+                "diffuse.\" The TTT C-curve is a **diffusion clock**."
+            )
+
+    with tabs[1]:
+        # ---- section 2: the composition × cooling-rate comparison -------------- #
+        st.subheader("Composition × cooling rate — the hardenability grid")
+        st.caption(
+            "In the 0-D model every steel sees the *same* cooling path at a given medium, so the "
+            "grades share the martensitic fast end and the pearlitic slow end and **diverge only in "
+            "the middle** — read the alloy-hardenability trend at an intermediate quench (oil)."
+        )
+        cmp_cols = st.columns([2, 1])
+        compare = cmp_cols[0].multiselect("Grades to compare", GRADES, default=DEFAULT_COMPARE)
+        compare_mm = cmp_cols[1].slider("Section size — cylinder diameter (mm)", 5, 100,
+                                        int(round(sweep.STANDARD_DIAMETER * 1000.0)), key="compare_mm")
+        if compare:
+            grid = comparison_grid_c(compare, compare_mm / 1000.0)
+            show_figure(st, lambda: comparison_figure_c(grid))
+        else:
+            st.info("Pick one or more grades to compare.")
+
+    with tabs[2]:
+        # ---- section 3: build your own steel — the free-composition what-if ---- #
+        st.subheader("Build your own steel — move the C-curve with composition")
+        model_notes(st,
+            "Mix your own chemistry and watch the TTT slide right with alloy (that *is* hardenability) "
+            "and the microstructure respond. Read at an **oil** quench — the discriminating medium "
+            "(water → all martensite, furnace → all pearlite, so the composition axis only speaks in "
+            "the middle). The swatch's **areas are the computed phase fractions**; the grain *shapes* "
+            "are illustrative. For real grain-*size* physics — yield, DBTT, and the strength-toughness "
+            "lever — see the **Grain size** tab."
+        )
+        bc = st.columns(5)
+        C = bc[0].slider("C %", 0.10, 1.00, 0.45, 0.05)
+        Mn = bc[1].slider("Mn %", MN_FLOOR, 2.00, 0.75, 0.05)
+        Cr = bc[2].slider("Cr %", 0.00, 2.00, 0.00, 0.05)
+        Mo = bc[3].slider("Mo %", 0.00, 0.60, 0.00, 0.05)
+        Ni = bc[4].slider("Ni %", 0.00, 2.00, 0.00, 0.05)
+        for w in composition_warnings(C, Mn, Cr, Mo, Ni):
+            st.warning(w)
+        custom = custom_steel_outcome_c(C, Mn, Cr, Mo, Ni)
+        cr = custom_readout(custom)
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Mₛ (martensite start)", cr["Ms"])
+        m2.metric("Hardenability M", cr["hardenability"])
+        m3.metric("Hardness (oil quench)", cr["HV"])
+        m3.caption(cr["HRC"])
+        m4.metric("Tensile strength (UTS)", cr["UTS"])
+        st.caption(
+            f"Oil quench → {cr['martensite']} martensite · relative toughness ≈ {cr['toughness']}. "
+            "Reproduce the presets: 1045 ≈ C0.45/Mn0.75 · 4140 ≈ C0.40/Mn0.90/Cr1.0/Mo0.20 · "
+            "8620 ≈ C0.20/Mn0.80/Ni0.55/Cr0.50/Mo0.20."
+        )
+        show_figure(st, lambda: custom_figure_c(custom))
+
+        with st.expander("⚗ Going deeper — what each alloying element actually does"):
+            st.markdown(
+                "The sliders give you C, Mn, Cr, Mo, Ni — but real steels are designed element by "
+                "element. Two families, by *how the atom sits in the iron lattice*:\n\n"
+                "- **Interstitial** (small atoms — **C, N**): squeeze into the gaps between iron "
+                "atoms. A little goes a long way — large localized lattice strain → strong hardening "
+                "per atom. Free **nitrogen** also strengthens but **embrittles** (the `N_free` DBTT "
+                "term in the Grain section).\n"
+                "- **Substitutional** (Fe-sized — **Mn, Si, Cr, Mo, Ni, V**): *replace* iron atoms. "
+                "Milder per atom, but they set **phase stability** and **hardenability**.\n\n"
+                "| Element | What it buys you |\n"
+                "|---|---|\n"
+                "| **C** | the potential hardness (interstitial); austenite stabilizer |\n"
+                "| **Mn** | hardenability + deoxidizer; ties up sulfur as MnS; austenite stabilizer |\n"
+                "| **Cr** | hardenability + hard carbides (wear); **corrosion resistance** (stainless ≳ 11 %) |\n"
+                "| **Mo** | hardenability + **suppresses temper embrittlement** + high-temperature strength |\n"
+                "| **Ni** | hardenability + **toughness** (it *lowers* DBTT — opposite of Si); austenite stabilizer |\n"
+                "| **Si** | deoxidizer + solid-solution strength, but **raises DBTT** (the Grain-section Si term) |\n"
+                "| **V, Nb, Ti** | **grain refinement** + precipitation strengthening (microalloyed HSLA) |\n\n"
+                "**Austenite stabilizers** (Ni, Mn, C, N) widen the γ field — push enough (≈ 8 % Ni + "
+                "18 % Cr) and you get *austenitic stainless*, FCC even at room temperature. **Ferrite "
+                "stabilizers** (Cr, Si, Mo, V, Ti) do the opposite. Note the toughness fork: **Ni "
+                "lowers DBTT, Si raises it** — same \"add a substitutional solute\" move, opposite "
+                "outcome. The one lever that helps *both* strength and toughness is **grain "
+                "refinement** (the Grain section) — exactly what the V/Nb/Ti row buys."
+            )
+
+    with tabs[3]:
+        # ---- section 3b: the Jominy end-quench — hardenability as hardness vs depth (Phase 2) ---- #
+        st.subheader("Jominy end-quench — hardness vs depth, shallow 1045 vs deep 4140")
+        model_notes(st,
+            "Hardenability made visible the standard way: one ASTM-A255 bar quenched from a single end, "
+            "hardness read along its length. Two ≈0.4 %C steels **share the quenched-end hardness** "
+            "(both are full martensite there, and ~0.4 %C martensite is ~57 HRC whatever the alloy) and "
+            "then **diverge with depth** — deep-hardening **4140** holds a plateau while plain-carbon "
+            "**1045** falls to a soft, off-scale ferrite-pearlite tail. Drag the read depth to watch the "
+            "gap open. The figure carries published Callister/ASM overlays; the 1045 knee sits a few mm "
+            "deep — the documented A₁/A₃ kinetics simplification."
+        )
+        j_curves = jominy_traverses_c()
+        j_mm = st.select_slider("Read depth from the quenched end (mm)", options=JOMINY_READ_MM,
+                                value=JOMINY_READ_MM[min(4, len(JOMINY_READ_MM) - 1)], key="jominy_mm")
+        jr = jominy_readout_at(j_curves, j_mm)
+        jcols = st.columns(len(jr["steels"]) + 1)
+        jcols[0].metric("Read depth", jr["distance_mm"])
+        jcols[0].caption("quenched end: "
+                         + " · ".join(f"{k} {v}" for k, v in jr["quenched_end"].items()))
+        for col, (label, vals) in zip(jcols[1:], jr["steels"].items()):
+            col.metric(label, vals["HRC"])
+            col.caption(f"{vals['HV']} · {vals['martensite']} martensite")
+        show_figure(st, lambda: jominy_overview_figure_c(j_curves))
+
+    with tabs[0]:
+        # ---- section 4: the quench-and-temper response (martensite-only) ------- #
+        st.subheader(f"{grade}: tempering — trade hardness for toughness")
+        st.caption("Fully martensitic start, reheated to each temperature. Drag the time; pick what to plot.")
+        tk1, tk2 = st.columns(2)
+        temper_hours = tk1.slider("Temper time (hours)", 0.25, 8.0, 1.0, 0.25)
+        strength = tk2.radio("Strength measure", ["HV", "HRC", "UTS (MPa)"], horizontal=True)
+        td = temper_curve_data(grade, temper_hours)
+        tcol1, tcol2 = st.columns(2)
+        tcol1.markdown(f"**{strength} after tempering**")
+        tcol1.line_chart(td, x="temper_C", y={"UTS (MPa)": "UTS_MPa"}.get(strength, strength),
+                         x_label="temper temperature (°C)", y_label=strength, color="#c2410c")
+        tcol2.markdown("**Relative toughness after tempering**")
+        tcol2.line_chart(td, x="temper_C", y="toughness", x_label="temper temperature (°C)",
+                         y_label="relative toughness (0–1)", color="#2471a3")
+        st.caption(
+            f"As-quenched start: {td['HV_as_quenched']:.0f} HV. HRC stops where the steel is too soft for the scale. "
+            "Alloy steels start harder and soften less. Martensite only — pearlite barely tempers."
         )
 
-    outcomes = single_steel_outcomes_c(grade, diameter)
-    try:
-        show(mechanism_figure_c(outcomes, grade))
-    except ImportError:
-        st.info(viz_hint)
-
-    with st.expander("⌬ Going deeper — the crystal structures behind the story"):
-        st.markdown(
-            "Everything above is really a story about **how iron atoms pack** and **where the "
-            "carbon goes**. Iron is *allotropic* — it changes crystal structure with temperature:\n\n"
-            "| Phase | Structure | Carbon it dissolves | Why |\n"
-            "|---|---|---|---|\n"
-            "| **Austenite (γ)** | **FCC** — face-centred cubic | up to **2.1 %** | close-packed, but its octahedral holes are *large* — carbon fits |\n"
-            "| **Ferrite (α)** | **BCC** — body-centred cubic | only **0.02 %** | looser packing, yet tiny distorted interstices — carbon barely fits |\n"
-            "| **Martensite (α′)** | **BCT** — body-centred *tetragonal* | all of it, **trapped** | BCC stretched along one axis by carbon it had no time to reject |\n\n"
-            "**This table is the whole hardness story.** You austenitize to reach FCC, which "
-            "*dissolves* the carbon. On cooling, iron wants to become BCC ferrite — which **can't "
-            "hold that carbon** — so it has to go somewhere, and *how fast you cool decides where*:\n\n"
-            "- **Slow** → carbon diffuses out into **cementite (Fe₃C)**; ferrite + cementite "
-            "lamellae = **pearlite** (soft).\n"
-            "- **Fast** → no time to diffuse; the FCC→BCC shear happens anyway but the carbon stays "
-            "**trapped**, stretching the lattice into **BCT martensite**. That trapped carbon + "
-            "lattice strain + a high dislocation density is *why martensite is hard*.\n\n"
-            "So \"miss the nose → martensite\" is really \"cool too fast for the carbon to "
-            "diffuse.\" The TTT C-curve is a **diffusion clock**."
+    with tabs[4]:
+        # ---- section 5: grain size — the strength-AND-toughness lever (Phase 5) ----- #
+        st.subheader("Grain size — the strength-and-toughness lever")
+        model_notes(st,
+            "The one structural length scale the hardness story never carried. The "
+            "**austenitizing hold** (how hot and how long you soak before cooling) grows the austenite "
+            "grain; a finer grain seeds a finer **ferrite** grain, which raises **yield strength** "
+            "*and* lowers the **ductile-brittle transition temperature (DBTT)** — the lone lever that "
+            "improves strength and toughness at once. This is the **normalized / slow-cooled** "
+            "ferrite-pearlite regime, *not* the quenched parts of the "
+            "other tabs (those form martensite, which these laws don't describe)."
         )
-
-    # ---- section 2: the composition × cooling-rate comparison -------------- #
-    st.subheader("Composition × cooling rate — the hardenability grid")
-    st.caption(
-        "In the 0-D model every steel sees the *same* cooling path at a given medium, so the "
-        "grades share the martensitic fast end and the pearlitic slow end and **diverge only in "
-        "the middle** — read the alloy-hardenability trend at an intermediate quench (oil)."
-    )
-    if compare:
-        grid = comparison_grid_c(compare, diameter)
-        try:
-            show(comparison_figure_c(grid))
-        except ImportError:
-            st.info(viz_hint)
-    else:
-        st.info("Pick one or more grades in the sidebar to compare.")
-
-    # ---- section 3: build your own steel — the free-composition what-if ---- #
-    st.subheader("Build your own steel — move the C-curve with composition")
-    st.caption(
-        "Mix your own chemistry and watch the TTT slide right with alloy (that *is* hardenability) "
-        "and the microstructure respond. Read at an **oil** quench — the discriminating medium "
-        "(water → all martensite, furnace → all pearlite, so the composition axis only speaks in "
-        "the middle). The swatch's **areas are the computed phase fractions**; the grain *shapes* "
-        "are illustrative. For real grain-*size* physics — yield, DBTT, and the strength-toughness "
-        "lever — see the **Grain size** section below."
-    )
-    bc = st.columns(5)
-    C = bc[0].slider("C %", 0.10, 1.00, 0.45, 0.05)
-    Mn = bc[1].slider("Mn %", MN_FLOOR, 2.00, 0.75, 0.05)
-    Cr = bc[2].slider("Cr %", 0.00, 2.00, 0.00, 0.05)
-    Mo = bc[3].slider("Mo %", 0.00, 0.60, 0.00, 0.05)
-    Ni = bc[4].slider("Ni %", 0.00, 2.00, 0.00, 0.05)
-    for w in composition_warnings(C, Mn, Cr, Mo, Ni):
-        st.warning(w)
-    custom = custom_steel_outcome_c(C, Mn, Cr, Mo, Ni)
-    cr = custom_readout(custom)
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Mₛ (martensite start)", cr["Ms"])
-    m2.metric("Hardenability M", cr["hardenability"])
-    m3.metric("Hardness (oil quench)", cr["HV"])
-    m3.caption(cr["HRC"])
-    m4.metric("Tensile strength (UTS)", cr["UTS"])
-    st.caption(
-        f"Oil quench → {cr['martensite']} martensite · relative toughness ≈ {cr['toughness']}. "
-        "Reproduce the presets: 1045 ≈ C0.45/Mn0.75 · 4140 ≈ C0.40/Mn0.90/Cr1.0/Mo0.20 · "
-        "8620 ≈ C0.20/Mn0.80/Ni0.55/Cr0.50/Mo0.20."
-    )
-    try:
-        show(custom_figure_c(custom))
-    except ImportError:
-        st.info(viz_hint)
-
-    with st.expander("⚗ Going deeper — what each alloying element actually does"):
-        st.markdown(
-            "The sliders give you C, Mn, Cr, Mo, Ni — but real steels are designed element by "
-            "element. Two families, by *how the atom sits in the iron lattice*:\n\n"
-            "- **Interstitial** (small atoms — **C, N**): squeeze into the gaps between iron "
-            "atoms. A little goes a long way — large localized lattice strain → strong hardening "
-            "per atom. Free **nitrogen** also strengthens but **embrittles** (the `N_free` DBTT "
-            "term in the Grain section).\n"
-            "- **Substitutional** (Fe-sized — **Mn, Si, Cr, Mo, Ni, V**): *replace* iron atoms. "
-            "Milder per atom, but they set **phase stability** and **hardenability**.\n\n"
-            "| Element | What it buys you |\n"
-            "|---|---|\n"
-            "| **C** | the potential hardness (interstitial); austenite stabilizer |\n"
-            "| **Mn** | hardenability + deoxidizer; ties up sulfur as MnS; austenite stabilizer |\n"
-            "| **Cr** | hardenability + hard carbides (wear); **corrosion resistance** (stainless ≳ 11 %) |\n"
-            "| **Mo** | hardenability + **suppresses temper embrittlement** + high-temperature strength |\n"
-            "| **Ni** | hardenability + **toughness** (it *lowers* DBTT — opposite of Si); austenite stabilizer |\n"
-            "| **Si** | deoxidizer + solid-solution strength, but **raises DBTT** (the Grain-section Si term) |\n"
-            "| **V, Nb, Ti** | **grain refinement** + precipitation strengthening (microalloyed HSLA) |\n\n"
-            "**Austenite stabilizers** (Ni, Mn, C, N) widen the γ field — push enough (≈ 8 % Ni + "
-            "18 % Cr) and you get *austenitic stainless*, FCC even at room temperature. **Ferrite "
-            "stabilizers** (Cr, Si, Mo, V, Ti) do the opposite. Note the toughness fork: **Ni "
-            "lowers DBTT, Si raises it** — same \"add a substitutional solute\" move, opposite "
-            "outcome. The one lever that helps *both* strength and toughness is **grain "
-            "refinement** (the Grain section) — exactly what the V/Nb/Ti row buys."
+        gc = st.columns(5)
+        aust_T = gc[0].slider("Austenitize (°C)", 850, 1250, 1000, 25)
+        aust_t = gc[1].slider("Hold time (h)", 0.25, 8.0, 1.0, 0.25, key="grain_hold")
+        gC = gc[2].slider("C %", 0.05, GRAIN_C_MAX, 0.20, 0.05, key="grain_C")
+        gMn = gc[3].slider("Mn %", 0.0, 2.0, 0.75, 0.05, key="grain_Mn")
+        gSi = gc[4].slider("Si %", 0.0, 1.0, 0.20, 0.05, key="grain_Si")
+        gp = grain_outcome(aust_T, aust_t, gC, gMn, gSi)
+        gr = grain_readout(gp)
+        g1, g2, g3, g4 = st.columns(4)
+        metric_with_note(g1, "Ferrite grain size", gr["ferrite"])
+        g2.metric("Yield strength σy", gr["yield"])
+        g3.metric("DBTT", gr["dbtt"])
+        g3.caption(gr["at_room"])
+        metric_with_note(g4, "Prior-austenite grain", gr["pags"])
+        if gr["brittle"]:
+            st.warning(
+                f"At this austenitizing hold the DBTT ({gr['dbtt']}) is **above** room temperature "
+                f"({grain.ROOM_TEMPERATURE_C:.0f} °C) — the steel would be brittle in service. Soak "
+                "cooler or shorter for a finer grain and a lower DBTT (the over-austenitizing penalty)."
+            )
+        st.caption(
+            f"Equilibrium pearlite {gr['f_pearlite']} from {gC:.2f} %C. The co-benefit and "
+            "over-austenitizing **directions** follow by construction from the two cited Pickering "
+            "signs — a demonstration, not evidence; the falsifiable test here is the "
+            "grain-growth holdout."
         )
-
-    # ---- section 3b: the Jominy end-quench — hardenability as hardness vs depth (Phase 2) ---- #
-    st.subheader("Jominy end-quench — hardness vs depth, shallow 1045 vs deep 4140")
-    st.caption(
-        "Hardenability made visible the standard way: one ASTM-A255 bar quenched from a single end, "
-        "hardness read along its length. Two ≈0.4 %C steels **share the quenched-end hardness** "
-        "(both are full martensite there, and ~0.4 %C martensite is ~57 HRC whatever the alloy) and "
-        "then **diverge with depth** — deep-hardening **4140** holds a plateau while plain-carbon "
-        "**1045** falls to a soft, off-scale ferrite-pearlite tail. Drag the read depth to watch the "
-        "gap open. The figure carries published Callister/ASM overlays; the 1045 knee sits a few mm "
-        "deep — the documented A₁/A₃ kinetics simplification."
-    )
-    j_curves = jominy_traverses_c()
-    j_mm = st.select_slider("Read depth from the quenched end (mm)", options=JOMINY_READ_MM,
-                            value=JOMINY_READ_MM[min(4, len(JOMINY_READ_MM) - 1)], key="jominy_mm")
-    jr = jominy_readout_at(j_curves, j_mm)
-    jcols = st.columns(len(jr["steels"]) + 1)
-    jcols[0].metric("Read depth", jr["distance_mm"])
-    jcols[0].caption("quenched end: "
-                     + " · ".join(f"{k} {v}" for k, v in jr["quenched_end"].items()))
-    for col, (label, vals) in zip(jcols[1:], jr["steels"].items()):
-        col.metric(label, vals["HRC"])
-        col.caption(f"{vals['HV']} · {vals['martensite']} martensite")
-    try:
-        show(jominy_overview_figure_c(j_curves))
-    except ImportError:
-        st.info(viz_hint)
-
-    # ---- section 4: the quench-and-temper response (martensite-only) ------- #
-    st.subheader(f"{grade}: quench-and-temper response ({temper_hours:g} h temper)")
-    st.caption(
-        "A fully martensitic start tempered at each temperature: hardness falls and toughness "
-        "rises — the strength/toughness trade-off. Martensite-only by design (pearlite barely "
-        "tempers — a documented scope limit)."
-    )
-    td = temper_curve_data(grade, temper_hours)
-    tcol1, tcol2 = st.columns(2)
-    tcol1.markdown("**Hardness (HV) vs temper temperature**")
-    tcol1.line_chart(td, x="temper_C", y="HV")
-    tcol2.markdown("**Tensile strength (MPa) vs temper temperature**")
-    tcol2.line_chart(td, x="temper_C", y="UTS_MPa")
-    tcol3, tcol4 = st.columns(2)
-    tcol3.markdown("**Hardness (HRC) vs temper temperature** (gaps = off-scale soft)")
-    tcol3.line_chart(td, x="temper_C", y="HRC")
-    tcol4.markdown("**Relative toughness vs temper temperature**")
-    tcol4.line_chart(td, x="temper_C", y="toughness")
-    st.caption(
-        f"As-quenched start: {td['HV_as_quenched']:.0f} HV. An alloy steel resists tempering "
-        "(starts harder, floors higher) — an emergent consequence of threading its composition "
-        "through both ends of the master curve."
-    )
-
-    # ---- section 5: grain size — the strength-AND-toughness lever (Phase 5) ----- #
-    st.subheader("Grain size — the strength-and-toughness lever (Phase 5)")
-    st.caption(
-        "The one structural length scale the hardness story above never carried. The "
-        "**austenitizing hold** (how hot and how long you soak before cooling) grows the austenite "
-        "grain; a finer grain seeds a finer **ferrite** grain, which raises **yield strength** "
-        "*and* lowers the **ductile-brittle transition temperature (DBTT)** — the lone lever that "
-        "improves strength and toughness at once. This is the **normalized / slow-cooled** "
-        "ferrite-pearlite regime, with its own knobs below — *not* the quenched parts of the "
-        "sections above (those form martensite, which these laws don't describe)."
-    )
-    gc = st.columns(5)
-    aust_T = gc[0].slider("Austenitize (°C)", 850, 1250, 1000, 25)
-    aust_t = gc[1].slider("Hold time (h)", 0.25, 8.0, 1.0, 0.25, key="grain_hold")
-    gC = gc[2].slider("C %", 0.05, GRAIN_C_MAX, 0.20, 0.05, key="grain_C")
-    gMn = gc[3].slider("Mn %", 0.0, 2.0, 0.75, 0.05, key="grain_Mn")
-    gSi = gc[4].slider("Si %", 0.0, 1.0, 0.20, 0.05, key="grain_Si")
-    gp = grain_outcome(aust_T, aust_t, gC, gMn, gSi)
-    gr = grain_readout(gp)
-    g1, g2, g3, g4 = st.columns(4)
-    g1.metric("Ferrite grain size", gr["ferrite"])
-    g2.metric("Yield strength σy", gr["yield"])
-    g3.metric("DBTT", gr["dbtt"])
-    g3.caption(gr["at_room"])
-    g4.metric("Prior-austenite grain", gr["pags"])
-    if gr["brittle"]:
-        st.warning(
-            f"At this austenitizing hold the DBTT ({gr['dbtt']}) is **above** room temperature "
-            f"({grain.ROOM_TEMPERATURE_C:.0f} °C) — the steel would be brittle in service. Soak "
-            "cooler or shorter for a finer grain and a lower DBTT (the over-austenitizing penalty)."
+        show_figure(st, lambda: grain_overview_figure_c(gp, gC, {"Mn": gMn, "Si": gSi}, name="your steel", t_hours=aust_t))
+        model_notes(st,
+            "And the current ferrite grain **drawn to scale** — a size-accurate Voronoi swatch. The "
+            "field of view is fixed, so a hotter or longer soak shows as *fewer, larger* grains (the "
+            "over-austenitizing penalty), not just a relabelled scale bar. Grains-per-area tracks the "
+            "ASTM Nₐ(d); the cell shapes are illustrative — it complements the phase-fraction swatch in "
+            "the **Design a steel** tab and is not a micrograph."
         )
-    st.caption(
-        f"Equilibrium pearlite {gr['f_pearlite']} from {gC:.2f} %C. The co-benefit and "
-        "over-austenitizing **directions** follow by construction from the two cited Pickering "
-        "signs — a demonstration, not evidence; Phase 5's only falsifiable teeth are the 5a "
-        "grain-growth holdout (ADR 0002: a figure is reach, never proof)."
-    )
-    try:
-        show(grain_overview_figure_c(gp, gC, {"Mn": gMn, "Si": gSi},
-                                        name="your steel", t_hours=aust_t))
-    except ImportError:
-        st.info(viz_hint)
-    st.caption(
-        "And the current ferrite grain **drawn to scale** — a size-accurate Voronoi swatch. The "
-        "field of view is fixed, so a hotter or longer soak shows as *fewer, larger* grains (the "
-        "over-austenitizing penalty), not just a relabelled scale bar. Grains-per-area tracks the "
-        "ASTM Nₐ(d); the cell shapes are illustrative — it complements the phase-fraction swatch in "
-        "§4 above and is not a micrograph."
-    )
-    swatch_col, _swatch_spacer = st.columns([3, 2])
-    try:
+        swatch_col, _swatch_spacer = st.columns([3, 2])
         with swatch_col:
-            show(grain_morphology_overview_figure_c(gp, name="your steel"))
-    except ImportError:
-        st.info(viz_hint)
+            show_figure(st, lambda: grain_morphology_overview_figure_c(gp, name="your steel"))
 
-    with st.expander("🔬 Going deeper — why grain refinement uniquely improves both"):
-        st.markdown(
-            "The headline above — refinement raises strength *and* toughness — comes from grain "
-            "boundaries playing **two roles at once**:\n\n"
-            "1. **They block dislocations** (the carriers of plastic flow): a dislocation gliding "
-            "through a grain piles up at the boundary, and the next grain's misoriented planes "
-            "resist it. More boundary area (finer grain) → **higher yield**. That's Hall–Petch, "
-            "`σ_y = σ₀ + k·d^(−½)` — the *positive* grain term.\n"
-            "2. **They deflect and arrest cleavage cracks** (the carriers of brittle fracture): a "
-            "running crack must change direction at every misoriented boundary, which costs "
-            "energy. Finer grain → harder to propagate a brittle crack → **lower DBTT** — the "
-            "*negative* grain term.\n\n"
-            "The *same* feature — grain-boundary area — helps both, which is why grain refinement "
-            "escapes the usual strength↔toughness trade-off. Every *other* strengthening lever "
-            "(more carbon, more pearlite, solid solution) adds obstacles *inside* the grain — "
-            "raising strength but giving cleavage an easier path, so toughness falls.\n\n"
-            "**In practice:** keep the austenitizing temperature low (the slider above) and add "
-            "**microalloying** — tiny amounts of **V, Nb, Ti** form carbonitride particles that "
-            "*pin* the austenite grain boundaries and stop them coarsening during the soak. That "
-            "is the design idea behind modern HSLA (high-strength low-alloy) steels — and the "
-            "S960MC grade whose grain-growth data calibrates this section's kinetics."
+        with st.expander("🔬 Going deeper — why grain refinement uniquely improves both"):
+            st.markdown(
+                "The headline above — refinement raises strength *and* toughness — comes from grain "
+                "boundaries playing **two roles at once**:\n\n"
+                "1. **They block dislocations** (the carriers of plastic flow): a dislocation gliding "
+                "through a grain piles up at the boundary, and the next grain's misoriented planes "
+                "resist it. More boundary area (finer grain) → **higher yield**. That's Hall–Petch, "
+                "`σ_y = σ₀ + k·d^(−½)` — the *positive* grain term.\n"
+                "2. **They deflect and arrest cleavage cracks** (the carriers of brittle fracture): a "
+                "running crack must change direction at every misoriented boundary, which costs "
+                "energy. Finer grain → harder to propagate a brittle crack → **lower DBTT** — the "
+                "*negative* grain term.\n\n"
+                "The *same* feature — grain-boundary area — helps both, which is why grain refinement "
+                "escapes the usual strength↔toughness trade-off. Every *other* strengthening lever "
+                "(more carbon, more pearlite, solid solution) adds obstacles *inside* the grain — "
+                "raising strength but giving cleavage an easier path, so toughness falls.\n\n"
+                "**In practice:** keep the austenitizing temperature low (the slider above) and add "
+                "**microalloying** — tiny amounts of **V, Nb, Ti** form carbonitride particles that "
+                "*pin* the austenite grain boundaries and stop them coarsening during the soak. That "
+                "is the design idea behind modern HSLA (high-strength low-alloy) steels — and the "
+                "S960MC grade whose grain-growth data calibrates this section's kinetics."
+            )
+
+    with tabs[5]:
+        # ---- section 6: austempering — the isothermal hold route (Phase 6d) ---- #
+        st.subheader("Austempering — quench past the nose, hold, and grow bainite")
+        model_notes(st,
+            "An ordinary quench cools *through* the diagram; this one **stops inside it**: quench "
+            "into a salt bath between Mₛ and Bₛ, hold until the austenite transforms to **bainite**, "
+            "then cool — no brittle as-quenched martensite, no separate temper (springs and clips "
+            "are made this way; 1080 is *the* classic austempering steel). The kinetics are the "
+            "cited bainite reaction **anchored per steel to one cited point** of the US Steel 1951 atlas — "
+            "the model then predicts that steel's whole 50 %-line (the holdout teeth). Only the two "
+            "anchored steels are offered: the probe proved the cited cross-composition arithmetic "
+            "wrong-signed, so there is deliberately no build-your-own here. **The exercise:** find "
+            "the shortest hold that still fully transforms — every second past it buys nothing, and "
+            "every second short of it leaves austenite that shears to brittle martensite on the cool."
+        )
+        ac = st.columns(3)
+        a_steel = ac[0].selectbox("Anchored steel", AUSTEMPER_STEELS, index=0)
+        a_Ms, a_Bs = austemper_window(a_steel)
+        a_T = ac[1].slider("Hold temperature (°C)",
+                           int(math.ceil(a_Ms + AUSTEMPER_T_MARGIN)),
+                           int(math.floor(a_Bs - AUSTEMPER_T_MARGIN)),
+                           min(343, int(math.floor(a_Bs - AUSTEMPER_T_MARGIN))), 1,
+                           key="austemper_T")
+        a_t = ac[2].select_slider("Hold time (s)", options=AUSTEMPER_HOLD_OPTIONS, value=600,
+                                  key="austemper_t")
+        a_out = austemper_outcome_c(a_steel, a_T, a_t)
+        ar = austemper_readout(a_out)
+        a1, a2, a3, a4 = st.columns(4)
+        a1.metric("Bainite", ar["bainite"])
+        a1.caption(f"martensite {ar['martensite']} · retained γ {ar['retained']}")
+        a2.metric("Hardness", ar["HV"])
+        a2.caption(ar["HRC"])
+        a3.metric("50 % transformed at", ar["t50"])
+        a4.metric("Minimum full-transform hold", ar["min_full_hold"])
+        if ar["race_flagged"]:
+            st.warning(
+                f"High hold: this close to Bₛ the un-modeled ferrite/pearlite reactions would reach "
+                f"~{ar['race_shadow']} during the hold (the single-curve fictitious-time police) — "
+                "the bainite-only claim is unreliable here. Hold lower, in the anchored band."
+            )
+        st.caption(
+            f"{ar['window']} · the quench to the hold is idealized instantaneous (named) · claims "
+            "stop at the atlas 50 % line; bainite hardness is the carbon-only placeholder, now "
+            "load-bearing (under-ranks alloyed bainite — named)."
+        )
+        show_figure(st, lambda: austemper_overview_figure_c(a_steel, a_T, a_t))
+
+    with tabs[6]:
+        # ---- section 6b: the unified-KV bay — the competing reactions in CCT (§19) ---- #
+        st.subheader("The bainite bay — three competing reactions, opened in continuous cooling")
+        model_notes(st,
+            "The other tabs model the diffusional transformation as **one** C-curve (pearlite "
+            "above Bₛ, bainite below — the *taught, validated* pipeline that carries the four-curves and "
+            "Jominy benchmarks, and works for any composition). This view does something different: it "
+            "races **three separate** cited Kirkaldy–Venugopalan reactions — ferrite, pearlite and "
+            "bainite — for one austenite pool, so the real **bainite bay** can open. Alloying pushes "
+            "the reconstructive ferrite/pearlite noses ~10³× to the right (cited FC/PC factors — the "
+            "teeth) while the displacive bainite nose barely moves, leaving a gap an intermediate cool "
+            "threads into bainite. **Why it's a separate view, not a replacement:** it is a *per-steel "
+            "demonstrator* anchored to the two US-Steel-atlas steels only — the cited cross-composition "
+            "bainite arithmetic is wrong-signed (the 8620 wall), it bridges the *isothermal* atlas to "
+            "continuous cooling by Scheil additivity with **no measured-CCT validation**, and bainite "
+            "hardness is the carbon-only placeholder. Mechanism lens, not a workhorse."
+        )
+        uc = st.columns(2)
+        u_steel = uc[0].selectbox("Atlas-anchored steel", UNIFIED_STEELS,
+                                  index=UNIFIED_STEELS.index("4340") if "4340" in UNIFIED_STEELS else 0,
+                                  key="unified_steel")
+        u_label = uc[1].select_slider("Cooling rate", options=list(UNIFIED_COOLING),
+                                      value="intermediate — air cool", key="unified_cool")
+        u_out = unified_outcome(u_steel, UNIFIED_COOLING[u_label])
+        ur = unified_readout(u_out)
+        u1, u2, u3 = st.columns(3)
+        u1.metric("Dominant product", ur["dominant"].title())
+        u1.caption(f"ferrite {ur['ferrite']} · pearlite {ur['pearlite']} · bainite {ur['bainite']}")
+        u2.metric("Bainite", ur["bainite"])
+        u2.caption(f"martensite {ur['martensite']} · retained γ {ur['retained']}")
+        u3.metric("Austenite at Mₛ", ur["C_gamma"])
+        u3.caption(f"enriched by ferrite → Mₛ {ur['Ms_eff']}")
+        if ur["bay_hit"]:
+            st.success(
+                f"**The bay.** At this cooling rate {u_steel} threads between the pushed-right "
+                "ferrite/pearlite noses and the martensite floor → **bainite-dominant** — the "
+                "microstructure the single-curve pipeline cannot produce."
+            )
+        elif u_steel == "1080":
+            st.info(
+                "1080 (eutectoid, plain carbon) opens **no** bay: its pearlite and bainite noses nearly "
+                "coincide, so no continuous cool reaches bainite-dominant. The only route to bulk bainite "
+                "here is an isothermal **hold** — which is exactly why austempering (previous tab) exists."
+            )
+        show_figure(st, unified_overview_figure_c, fixed=True)
+        st.caption(
+            "Bainite time base = the per-steel **atlas anchor** (cited absolute time); ferrite/pearlite "
+            "separation = the **cited differential** (the teeth); the bay *opening in CCT* is a "
+            "demonstration bridged from the isothermal atlas (named). Carbon enrichment from ferrite "
+            "lowers the effective Mₛ shown above."
         )
 
-    # ---- section 6: austempering — the isothermal hold route (Phase 6d) ---- #
-    st.subheader("Austempering — quench past the nose, hold, and grow bainite (Phase 6d)")
-    st.caption(
-        "Every recipe above cools *through* the diagram; this one **stops inside it**: quench "
-        "into a salt bath between Mₛ and Bₛ, hold until the austenite transforms to **bainite**, "
-        "then cool — no brittle as-quenched martensite, no separate temper (springs and clips "
-        "are made this way; 1080 is *the* classic austempering steel). The kinetics are the 6b "
-        "bainite reaction **anchored per steel to one cited point** of the US Steel 1951 atlas — "
-        "the model then predicts that steel's whole 50 %-line (the holdout teeth). Only the two "
-        "anchored steels are offered: the probe proved the cited cross-composition arithmetic "
-        "wrong-signed, so there is deliberately no build-your-own here. **The exercise:** find "
-        "the shortest hold that still fully transforms — every second past it buys nothing, and "
-        "every second short of it leaves austenite that shears to brittle martensite on the cool."
-    )
-    ac = st.columns(3)
-    a_steel = ac[0].selectbox("Anchored steel", AUSTEMPER_STEELS, index=0)
-    a_Ms, a_Bs = austemper_window(a_steel)
-    a_T = ac[1].slider("Hold temperature (°C)",
-                       int(math.ceil(a_Ms + AUSTEMPER_T_MARGIN)),
-                       int(math.floor(a_Bs - AUSTEMPER_T_MARGIN)),
-                       min(343, int(math.floor(a_Bs - AUSTEMPER_T_MARGIN))), 1,
-                       key="austemper_T")
-    a_t = ac[2].select_slider("Hold time (s)", options=AUSTEMPER_HOLD_OPTIONS, value=600,
-                              key="austemper_t")
-    a_out = austemper_outcome_c(a_steel, a_T, a_t)
-    ar = austemper_readout(a_out)
-    a1, a2, a3, a4 = st.columns(4)
-    a1.metric("Bainite", ar["bainite"])
-    a1.caption(f"martensite {ar['martensite']} · retained γ {ar['retained']}")
-    a2.metric("Hardness", ar["HV"])
-    a2.caption(ar["HRC"])
-    a3.metric("50 % transformed at", ar["t50"])
-    a4.metric("Minimum full-transform hold", ar["min_full_hold"])
-    if ar["race_flagged"]:
-        st.warning(
-            f"High hold: this close to Bₛ the un-modeled ferrite/pearlite reactions would reach "
-            f"~{ar['race_shadow']} during the hold (the single-curve fictitious-time police) — "
-            "the bainite-only claim is unreliable here. Hold lower, in the anchored band."
+    with tabs[7]:
+        # ---- section 6c: martempering — same hardness, far less distortion (Phase 6e) ---- #
+        st.subheader("Martempering — the same hardness as a direct quench, far less distortion")
+        model_notes(st,
+            "Austempering's short-hold sibling: quench into a bath just **above** Mₛ, hold only long "
+            "enough to **equalise** the section (well under the bainite clock), then slow-cool through Mₛ "
+            "near-uniformly. The microstructure and hardness match a direct quench **point-for-point** "
+            "(exact by construction — not a claim that a shallow steel through-hardens a thick part); "
+            "what changes is the *spatial* picture at the moment of transformation. The catch is "
+            "feasibility: the section must equalise **before** bainite nucleates (τ_eq < t_crit), which "
+            "thin / hardenable sections clear and thick ones do not — the textbook section-size limit."
         )
-    st.caption(
-        f"{ar['window']} · the quench to the hold is idealized instantaneous (named) · claims "
-        "stop at the atlas 50 % line; bainite hardness is the carbon-only placeholder, now "
-        "load-bearing (under-ranks alloyed bainite — named)."
-    )
-    try:
-        show(austemper_overview_figure_c(a_steel, a_T, a_t))
-    except ImportError:
-        st.info(viz_hint)
+        mc = st.columns(2)
+        m_steel = mc[0].selectbox("Anchored steel", MARTEMPER_STEELS, index=0, key="martemper_steel")
+        m_mm = mc[1].slider("Plate thickness (mm)", 5, 60, 20, 5, key="martemper_mm")
+        m_dc = martemper_outcome_c(m_steel, m_mm)
+        mr = martemper_readout_c(m_steel, m_dc)
+        mm1, mm2, mm3 = st.columns(3)
+        mm1.metric("Martemper hardness", mr["HV"])
+        mm1.caption(f"{mr['HRC']} · = direct quench {mr['quench_HV']} / {mr['quench_HRC']} (equivalence)")
+        mm2.metric("Distortion driver cut", mr["reduction"])
+        mm2.caption(f"surface−centre ΔT at Mₛ: direct {mr['gradient_direct']} → "
+                    f"martemper {mr['gradient_martemper']}")
+        mm3.metric("Feasible here?", "yes" if mr["feasible"] else "no — bainite first")
+        mm3.caption(f"τ_eq vs t_crit margin {mr['margin']} · Biot {mr['biot']}")
+        if not mr["feasible"]:
+            st.warning(
+                f"At {m_mm} mm, {m_steel} cannot equalise before bainite nucleates — the section is too "
+                "thick (or not hardenable enough) to martemper. This is the real limit, not a model "
+                "edge: try a thinner section, or the more hardenable steel."
+            )
+        show_figure(st, lambda: martemper_overview_figure_c(m_dc))
+        st.caption(
+            "The martemper figure is idealised (a near-uniform slow cool, no transformation plasticity) "
+            f"— a best case; t_crit near Mₛ {mr['Ms']} is optimistic, so the feasibility margin is a best "
+            "case too. The hardness equivalence itself is exact by construction (a 0-D microstructure "
+            "claim), independent of the section size."
+        )
 
-    # ---- section 6b: the unified-KV bay — the competing reactions in CCT (§19) ---- #
-    st.subheader("The bainite bay — three competing reactions, opened in continuous cooling (§19)")
-    st.caption(
-        "Every section above models the diffusional transformation as **one** C-curve (pearlite "
-        "above Bₛ, bainite below — the *taught, validated* pipeline that carries the four-curves and "
-        "Jominy benchmarks, and works for any composition). This view does something different: it "
-        "races **three separate** cited Kirkaldy–Venugopalan reactions — ferrite, pearlite and "
-        "bainite — for one austenite pool, so the real **bainite bay** can open. Alloying pushes "
-        "the reconstructive ferrite/pearlite noses ~10³× to the right (cited FC/PC factors — the "
-        "teeth) while the displacive bainite nose barely moves, leaving a gap an intermediate cool "
-        "threads into bainite. **Why it's a separate view, not a replacement:** it is a *per-steel "
-        "demonstrator* anchored to the two US-Steel-atlas steels only — the cited cross-composition "
-        "bainite arithmetic is wrong-signed (the 8620 wall), it bridges the *isothermal* atlas to "
-        "continuous cooling by Scheil additivity with **no measured-CCT validation**, and bainite "
-        "hardness is the carbon-only placeholder. Mechanism lens, not a workhorse."
-    )
-    uc = st.columns(2)
-    u_steel = uc[0].selectbox("Atlas-anchored steel", UNIFIED_STEELS,
-                              index=UNIFIED_STEELS.index("4340") if "4340" in UNIFIED_STEELS else 0,
-                              key="unified_steel")
-    u_label = uc[1].select_slider("Cooling rate", options=list(UNIFIED_COOLING),
-                                  value="intermediate — air cool", key="unified_cool")
-    u_out = unified_outcome(u_steel, UNIFIED_COOLING[u_label])
-    ur = unified_readout(u_out)
-    u1, u2, u3 = st.columns(3)
-    u1.metric("Dominant product", ur["dominant"].title())
-    u1.caption(f"ferrite {ur['ferrite']} · pearlite {ur['pearlite']} · bainite {ur['bainite']}")
-    u2.metric("Bainite", ur["bainite"])
-    u2.caption(f"martensite {ur['martensite']} · retained γ {ur['retained']}")
-    u3.metric("Austenite at Mₛ", ur["C_gamma"])
-    u3.caption(f"enriched by ferrite → Mₛ {ur['Ms_eff']}")
-    if ur["bay_hit"]:
-        st.success(
-            f"**The bay.** At this cooling rate {u_steel} threads between the pushed-right "
-            "ferrite/pearlite noses and the martensite floor → **bainite-dominant** — the "
-            "microstructure the single-curve pipeline cannot produce."
+    with tabs[8]:
+        # ---- section 6d: residual stress & distortion on quench — solid mechanics (Phase 6f) ---- #
+        st.subheader("Residual stress on quench — why a through-hardened part can crack")
+        model_notes(st,
+            "The first **solid-mechanics** view: a plate quenched while it transforms locks in a "
+            "self-balancing stress field, read once it has cooled to room temperature. The headline is a "
+            "**sign reversal**. With transformation *off* (thermal contraction only) the hot core yields "
+            "and pulls the surface into **compression** — benign, even beneficial. Turn transformation "
+            "*on* and the austenite→martensite **dilatation** flips the surface to **tension** — the "
+            "quench-crack-prone state. **Martempering removes** that surface tension (the same distortion "
+            "benefit, now in stress). It needs a quench severe enough to yield the hot core (Biot ≳ 1); a "
+            "mild quench deforms nothing and leaves nothing."
         )
-    elif u_steel == "1080":
-        st.info(
-            "1080 (eutectoid, plain carbon) opens **no** bay: its pearlite and bainite noses nearly "
-            "coincide, so no continuous cool reaches bainite-dominant. The only route to bulk bainite "
-            "here is an isothermal **hold** — which is exactly why austempering (above) exists."
+        rc = st.columns(3)
+        r_steel = rc[0].selectbox("Anchored steel", RESIDUAL_STEELS,
+                                  index=RESIDUAL_STEELS.index("4340") if "4340" in RESIDUAL_STEELS else 0,
+                                  key="residual_steel")
+        r_mm = rc[1].slider("Plate thickness (mm)", 10, 80, 50, 5, key="residual_mm")
+        r_medium = rc[2].selectbox("Quench medium", RESIDUAL_MEDIA, index=0, key="residual_medium")
+        # The app's heaviest compute (three slab + plasticity solves) — memoized like the rest, with a
+        # spinner that shows only on a cache miss.
+        r_on, r_off, r_marte = residual_solves_c(r_steel, r_mm, r_medium)
+        rr = residual_readout(r_on, r_off, r_marte)
+        rm1, rm2, rm3 = st.columns(3)
+        rm1.metric("Surface — thermal only", rr["surface_off"])
+        rm1.caption(rr["surface_off_kind"])
+        rm2.metric("Surface — with transform", rr["surface_on"])
+        rm2.caption(rr["surface_on_kind"])
+        rm3.metric("Surface — martemper", rr["surface_marte"])
+        rm3.caption(rr["surface_marte_kind"])
+        if rr["surface_tension"]:
+            st.warning(
+                f"Direct quench here leaves the surface in **tension** ({rr['surface_on']}) over a "
+                f"compressive core ({rr['center_on']}) — the quench-crack-prone state. Peak |σ| ≈ "
+                f"{rr['peak']} (of order the yield base). Martempering removes the surface tension."
+            )
+        else:
+            st.info(
+                "This combination does not end with the surface in tension — the quench is too mild (or "
+                "the section too thin) to build the transformation stress that drives quench cracking. "
+                "Try water, or a thicker section."
+            )
+        show_figure(st, lambda: residual_overview_figure_c(r_on, r_off, r_marte))
+        st.caption(
+            f"Self-equilibrium check: ∫σ dx ∝ mean = {rr['equilibrium']} (≈ 0). The teeth are the "
+            "**signs**, the equilibrium, and the route ratio — not the absolute MPa (no transformation "
+            "plasticity / TRIP; through-hardening only; a single representative yield base)."
         )
-    try:
-        show(unified_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
-    st.caption(
-        "Bainite time base = the per-steel **atlas anchor** (cited absolute time); ferrite/pearlite "
-        "separation = the **cited differential** (the teeth); the bay *opening in CCT* is a "
-        "demonstration bridged from the isothermal atlas (named). Carbon enrichment from ferrite "
-        "lowers the effective Mₛ shown above."
-    )
 
-    # ---- section 6c: martempering — same hardness, far less distortion (Phase 6e) ---- #
-    st.subheader("Martempering — the same hardness as a direct quench, far less distortion")
-    st.caption(
-        "Austempering's short-hold sibling: quench into a bath just **above** Mₛ, hold only long "
-        "enough to **equalise** the section (well under the bainite clock), then slow-cool through Mₛ "
-        "near-uniformly. The microstructure and hardness match a direct quench **point-for-point** "
-        "(exact by construction — not a claim that a shallow steel through-hardens a thick part); "
-        "what changes is the *spatial* picture at the moment of transformation. The catch is "
-        "feasibility: the section must equalise **before** bainite nucleates (τ_eq < t_crit), which "
-        "thin / hardenable sections clear and thick ones do not — the textbook section-size limit."
-    )
-    mc = st.columns(2)
-    m_steel = mc[0].selectbox("Anchored steel", MARTEMPER_STEELS, index=0, key="martemper_steel")
-    m_mm = mc[1].slider("Plate thickness (mm)", 5, 60, 20, 5, key="martemper_mm")
-    m_dc = martemper_outcome_c(m_steel, m_mm)
-    mr = martemper_readout_c(m_steel, m_dc)
-    mm1, mm2, mm3 = st.columns(3)
-    mm1.metric("Martemper hardness", mr["HV"])
-    mm1.caption(f"{mr['HRC']} · = direct quench {mr['quench_HV']} / {mr['quench_HRC']} (equivalence)")
-    mm2.metric("Distortion driver cut", mr["reduction"])
-    mm2.caption(f"surface−centre ΔT at Mₛ: direct {mr['gradient_direct']} → "
-                f"martemper {mr['gradient_martemper']}")
-    mm3.metric("Feasible here?", "yes" if mr["feasible"] else "no — bainite first")
-    mm3.caption(f"τ_eq vs t_crit margin {mr['margin']} · Biot {mr['biot']}")
-    if not mr["feasible"]:
-        st.warning(
-            f"At {m_mm} mm, {m_steel} cannot equalise before bainite nucleates — the section is too "
-            "thick (or not hardenable enough) to martemper. This is the real limit, not a model "
-            "edge: try a thinner section, or the more hardenable steel."
+    with tabs[9]:
+        # ---- section 6e: carburizing — case hardening, the mass-diffusion face (Phase 3c) ---- #
+        st.subheader("Carburizing — a hard case over a tough core, set by a carbon gradient")
+        model_notes(st,
+            "The other face of the same engine: the frozen diffusion solver that cooled the Jominy bar "
+            "in *heat* mode now runs in *mass* mode, diffusing carbon **into** the surface of a "
+            "low-carbon (≈8620, 0.2 %C) gear held in a carburizing atmosphere, then quenching. The "
+            "hardness gradient is set by the **carbon** gradient (one quench throughout, not a "
+            "cooling-rate gradient): a hard ~60–65 HRC martensite case over a softer, tougher core. "
+            "Surface hardness is read off the martensite **potential** (the case as designed); the "
+            "retained austenite the heavy case really carries is reported, not asserted."
         )
-    try:
-        show(martemper_overview_figure_c(m_dc))
-    except ImportError:
-        st.info(viz_hint)
-    st.caption(
-        "The martemper figure is idealised (a near-uniform slow cool, no transformation plasticity) "
-        f"— a best case; t_crit near Mₛ {mr['Ms']} is optimistic, so the feasibility margin is a best "
-        "case too. The hardness equivalence itself is exact by construction (a 0-D microstructure "
-        "claim), independent of the section size."
-    )
+        cc = st.columns(4)
+        c_pot = cc[0].slider("Carbon potential (%C)", 0.6, 1.1, 0.8, 0.05, key="carb_pot")
+        c_hrs = cc[1].slider("Carburize time (h)", 2, 16, 8, 1, key="carb_hrs")
+        c_T = cc[2].slider("Temperature (°C)", 880, 960, 925, 5, key="carb_T")
+        c_medium = cc[3].selectbox("Quench", CARBURIZE_MEDIA, index=0, key="carb_medium")
+        c_profile, c_traverse = carburize_outcome_c(c_pot, c_hrs, c_T, c_medium)
+        cbr = carburize_readout(c_profile, c_traverse)
+        cm1, cm2, cm3, cm4 = st.columns(4)
+        cm1.metric("Case depth (to 50 HRC)", cbr["case_depth_HRC"])
+        cm1.caption(f"to 0.4 %C: {cbr['case_depth_C']}")
+        cm2.metric("Surface hardness", cbr["surface_HRC"])
+        cm2.caption(f"{cbr['surface_HV']} (martensite potential)")
+        cm3.metric("Core hardness", cbr["core_HRC"])
+        cm3.caption(f"{cbr['core_HV']} — softer, tougher")
+        cm4.metric("Surface retained γ", cbr["retained_surface"])
+        cm4.caption("the real heavy-case effect")
+        show_figure(st, lambda: carburize_overview_figure_c(c_profile, c_traverse))
+        st.caption(
+            f"Carbon diffusivity D = {cbr['D']} at this temperature; case depth scales with √(D·t) — "
+            "double the time for ~1.4× the depth. Constant-D erfc (the validated analytic limit); the "
+            "opt-in concentration-dependent D(C) deepens the case toward the published ~1 mm (see the demo)."
+        )
 
-    # ---- section 6d: residual stress & distortion on quench — solid mechanics (Phase 6f) ---- #
-    st.subheader("Residual stress on quench — why a through-hardened part can crack")
-    st.caption(
-        "The first **solid-mechanics** view: a plate quenched while it transforms locks in a "
-        "self-balancing stress field, read once it has cooled to room temperature. The headline is a "
-        "**sign reversal**. With transformation *off* (thermal contraction only) the hot core yields "
-        "and pulls the surface into **compression** — benign, even beneficial. Turn transformation "
-        "*on* and the austenite→martensite **dilatation** flips the surface to **tension** — the "
-        "quench-crack-prone state. **Martempering removes** that surface tension (§6c's distortion "
-        "benefit, now in stress). It needs a quench severe enough to yield the hot core (Biot ≳ 1); a "
-        "mild quench deforms nothing and leaves nothing."
-    )
-    rc = st.columns(3)
-    r_steel = rc[0].selectbox("Anchored steel", RESIDUAL_STEELS,
-                              index=RESIDUAL_STEELS.index("4340") if "4340" in RESIDUAL_STEELS else 0,
-                              key="residual_steel")
-    r_mm = rc[1].slider("Plate thickness (mm)", 10, 80, 50, 5, key="residual_mm")
-    r_medium = rc[2].selectbox("Quench medium", RESIDUAL_MEDIA, index=0, key="residual_medium")
-    # The app's heaviest compute (three slab + plasticity solves) — memoized like the rest, with a
-    # spinner that shows only on a cache miss.
-    r_on, r_off, r_marte = residual_solves_c(r_steel, r_mm, r_medium)
-    rr = residual_readout(r_on, r_off, r_marte)
-    rm1, rm2, rm3 = st.columns(3)
-    rm1.metric("Surface — thermal only", rr["surface_off"])
-    rm1.caption(rr["surface_off_kind"])
-    rm2.metric("Surface — with transform", rr["surface_on"])
-    rm2.caption(rr["surface_on_kind"])
-    rm3.metric("Surface — martemper", rr["surface_marte"])
-    rm3.caption("tension essentially removed")
-    if rr["surface_tension"]:
-        st.warning(
-            f"Direct quench here leaves the surface in **tension** ({rr['surface_on']}) over a "
-            f"compressive core ({rr['center_on']}) — the quench-crack-prone state. Peak |σ| ≈ "
-            f"{rr['peak']} (of order the yield base). Martempering removes the surface tension."
+    with tabs[10]:
+        # ---- section 7: inverse design — name a hardness, get a recipe (Phase 7) ---- #
+        st.subheader("Inverse design — name a hardness, get the recipe")
+        model_notes(st,
+            "The whole simulator, run **backwards**. Every other tab runs the model *forwards* "
+            "(steel + quench + temper → hardness); here you name the **target hardness** and **section "
+            "size**, and it searches every grade × quench × temper for the recipes that hit it, then "
+            "names the cheapest. It adds **no physics** — it just inverts the validated forward chain, "
+            "so a recipe is reported only if re-running the forward model lands it back in your band. "
+            "An impossible target honestly returns *nothing* — not a near miss."
         )
-    else:
-        st.info(
-            "This combination does not end with the surface in tension — the quench is too mild (or "
-            "the section too thin) to build the transformation stress that drives quench cracking. "
-            "Try water, or a thicker section."
+        dc = st.columns(3)
+        d_hrc = dc[0].slider("Target hardness (HRC)", 25, 60, 45, 1, key="design_hrc")
+        d_tol = dc[1].slider("Tolerance (± HRC)", 1, 4, 2, 1, key="design_tol")
+        d_mm = dc[2].slider("Section size (mm)", 5, 60, 10, 5, key="design_mm")
+        d_res = design_outcome_c(d_hrc, d_tol, d_mm, t_hours=1.0)
+        dr = design_readout(d_res, d_hrc, d_tol)
+        if not dr["feasible"]:
+            st.warning(
+                f"No recipe in the {' / '.join(sweep.STEELS)} × quench × temper space reaches "
+                f"**{dr['target']}** ({dr['band_HV']}) in a {d_mm} mm section — the target is outside the "
+                "achievable envelope. Try a softer target, a smaller section, or a wider tolerance."
+            )
+        else:
+            d1, d2 = st.columns([2, 1])
+            d1.metric("Recommended recipe", dr["recommended"])
+            d1.caption(dr["recommended_hardness"] + " · " + (
+                "0-D model valid" if dr["recommended_valid"]
+                else "⚠ 0-D lumped model stretched here (Biot > 0.1) — see the Jominy spatial view"))
+            d2.metric("Feasible recipes", f"{dr['n']}")
+            st.dataframe(dr["rows"], hide_index=True, width="stretch")
+        model_notes(st,
+            "Cost ordering is a transparent convenience (leaner alloy + milder quench + no extra temper "
+            "step ⇒ lower) — **not** a validated cost model. A ⚠ recipe needs a quench severe enough "
+            "that the 0-D lumped model is stretched at this section size; the bulk hardness is the "
+            "0-D section value, *not* a radial profile (that is the Jominy / critical-diameter view)."
         )
-    try:
-        show(residual_overview_figure_c(r_on, r_off, r_marte))
-    except ImportError:
-        st.info(viz_hint)
-    st.caption(
-        f"Self-equilibrium check: ∫σ dx ∝ mean = {rr['equilibrium']} (≈ 0). The teeth are the "
-        "**signs**, the equilibrium, and the route ratio — not the absolute MPa (no transformation "
-        "plasticity / TRIP; through-hardening only; a single representative yield base)."
-    )
-
-    # ---- section 6e: carburizing — case hardening, the mass-diffusion face (Phase 3c) ---- #
-    st.subheader("Carburizing — a hard case over a tough core, set by a carbon gradient")
-    st.caption(
-        "The other face of the same engine: the frozen diffusion solver that cooled the Jominy bar "
-        "in *heat* mode now runs in *mass* mode, diffusing carbon **into** the surface of a "
-        "low-carbon (≈8620, 0.2 %C) gear held in a carburizing atmosphere, then quenching. The "
-        "hardness gradient is set by the **carbon** gradient (one quench throughout, not a "
-        "cooling-rate gradient): a hard ~60–65 HRC martensite case over a softer, tougher core. "
-        "Surface hardness is read off the martensite **potential** (the case as designed); the "
-        "retained austenite the heavy case really carries is reported, not asserted."
-    )
-    cc = st.columns(4)
-    c_pot = cc[0].slider("Carbon potential (%C)", 0.6, 1.1, 0.8, 0.05, key="carb_pot")
-    c_hrs = cc[1].slider("Carburize time (h)", 2, 16, 8, 1, key="carb_hrs")
-    c_T = cc[2].slider("Temperature (°C)", 880, 960, 925, 5, key="carb_T")
-    c_medium = cc[3].selectbox("Quench", CARBURIZE_MEDIA, index=0, key="carb_medium")
-    c_profile, c_traverse = carburize_outcome_c(c_pot, c_hrs, c_T, c_medium)
-    cbr = carburize_readout(c_profile, c_traverse)
-    cm1, cm2, cm3, cm4 = st.columns(4)
-    cm1.metric("Case depth (to 50 HRC)", cbr["case_depth_HRC"])
-    cm1.caption(f"to 0.4 %C: {cbr['case_depth_C']}")
-    cm2.metric("Surface hardness", cbr["surface_HRC"])
-    cm2.caption(f"{cbr['surface_HV']} (martensite potential)")
-    cm3.metric("Core hardness", cbr["core_HRC"])
-    cm3.caption(f"{cbr['core_HV']} — softer, tougher")
-    cm4.metric("Surface retained γ", cbr["retained_surface"])
-    cm4.caption("the real heavy-case effect")
-    try:
-        show(carburize_overview_figure_c(c_profile, c_traverse))
-    except ImportError:
-        st.info(viz_hint)
-    st.caption(
-        f"Carbon diffusivity D = {cbr['D']} at this temperature; case depth scales with √(D·t) — "
-        "double the time for ~1.4× the depth. Constant-D erfc (the validated analytic limit); the "
-        "opt-in concentration-dependent D(C) deepens the case toward the published ~1 mm (see the demo)."
-    )
-
-    # ---- section 7: inverse design — name a hardness, get a recipe (Phase 7) ---- #
-    st.subheader("Inverse design — name a hardness, get the recipe (Phase 7)")
-    st.caption(
-        "The whole simulator, run **backwards**. Every section above runs the model *forwards* "
-        "(steel + quench + temper → hardness); here you name the **target hardness** and **section "
-        "size**, and it searches every grade × quench × temper for the recipes that hit it, then "
-        "names the cheapest. It adds **no physics** — it just inverts the validated forward chain, "
-        "so a recipe is reported only if re-running the forward model lands it back in your band. "
-        "An impossible target honestly returns *nothing* — not a near miss."
-    )
-    dc = st.columns(3)
-    d_hrc = dc[0].slider("Target hardness (HRC)", 25, 60, 45, 1, key="design_hrc")
-    d_tol = dc[1].slider("Tolerance (± HRC)", 1, 4, 2, 1, key="design_tol")
-    d_mm = dc[2].slider("Section size (mm)", 5, 60, 10, 5, key="design_mm")
-    d_res = design_outcome_c(d_hrc, d_tol, d_mm, t_hours=1.0)
-    dr = design_readout(d_res, d_hrc, d_tol)
-    if not dr["feasible"]:
-        st.warning(
-            f"No recipe in the {' / '.join(sweep.STEELS)} × quench × temper space reaches "
-            f"**{dr['target']}** ({dr['band_HV']}) in a {d_mm} mm section — the target is outside the "
-            "achievable envelope. Try a softer target, a smaller section, or a wider tolerance."
-        )
-    else:
-        d1, d2 = st.columns([2, 1])
-        d1.metric("Recommended recipe", dr["recommended"])
-        d1.caption(dr["recommended_hardness"] + " · " + (
-            "0-D model valid" if dr["recommended_valid"]
-            else "⚠ 0-D lumped model stretched here (Biot > 0.1) — see the Jominy spatial view"))
-        d2.metric("Feasible recipes", f"{dr['n']}")
-        st.dataframe(dr["rows"], hide_index=True, width="stretch")
-    st.caption(
-        "Cost ordering is a transparent convenience (leaner alloy + milder quench + no extra temper "
-        "step ⇒ lower) — **not** a validated cost model. A ⚠ recipe needs a quench severe enough "
-        "that the 0-D lumped model is stretched at this section size; the bulk hardness is the "
-        "0-D section value, *not* a radial profile (that is the Jominy / critical-diameter view)."
-    )
-    try:
-        show(design_overview_figure_c(d_res))
-    except ImportError:
-        st.info(viz_hint)
+        show_figure(st, lambda: design_overview_figure_c(d_res))
 
 
 if __name__ == "__main__":

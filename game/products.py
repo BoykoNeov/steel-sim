@@ -272,7 +272,7 @@ def bloom_note() -> str:
     """
     crossover = rd.crossover_temperature(rd.REACTIONS["C->CO"], rd.REACTIONS["Fe->FeO"])
     return (
-        f"Carbon reduces iron oxide above {crossover:.0f} °C (the F1 C/CO crossover, read live from "
+        f"Carbon reduces iron oxide above {crossover:.0f} °C (where C→CO undercuts FeO, computed by "
         f"steel.reduction) — so a charcoal fire can make iron without ever melting it. But the metal never "
         f"pools: it gathers as a pasty bloom in contact with slag, so it picks up little carbon. The bloom's "
         f"composition here is a stated historical composition, NOT a computed one."

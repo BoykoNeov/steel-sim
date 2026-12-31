@@ -1,0 +1,7 @@
+# Shared look for the three what-if apps and the game (applies when launched from the repository root).
+[theme]
+primaryColor = "#c2410c"
+baseRadius = "0.5rem"
+
+[browser]
+gatherUsageStats = false

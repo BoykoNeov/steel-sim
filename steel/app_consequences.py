@@ -629,16 +629,16 @@ def main() -> None:
     here that can raise are ``st.*`` calls and the figure builders (matplotlib-absent → an ``st.info`` hint).
     """
     import streamlit as st
+    from steel._ui import metric_with_note, model_notes, show_figure, statement
 
     st.set_page_config(page_title="Steel defects — what goes wrong", layout="wide")
     st.title("Steel defects: what the chemistry comes back to inflict")
     st.caption(
-        "A thin what-if skin on the validated **defect consequences** (Steel plan §14) — the third app, "
-        "beside the back-end heat-treatment app and the front-end *ore → billet* app. Every verdict is "
-        "produced by a model sealed behind its own validation triad; this UI only turns the knobs (ADR 0002)."
+        "Pick a defect, move its two or three levers, and see whether the part survives. Companion apps: "
+        "`steel/app_making.py` (ore → billet) and `steel/app.py` (heat treatment)."
     )
 
-    with st.expander("The two-tier shape every panel shares — the 30-second mental model", expanded=True):
+    with st.expander("New here? The idea every tab shares, in 30 seconds"):
         st.markdown(
             "The making app shows production; the back-end app shows heat-treatment. **This app is "
             "everything that goes wrong** — and every defect here has the same shape:\n\n"
@@ -649,19 +649,17 @@ def main() -> None:
             "The recurring punchline: **same impurity, the *other* variable decides.** Same oxygen, the "
             "carbon decides porosity. Same hydrogen, the section decides flaking. Same sulfur, the manganese "
             "decides hot-tearing. The risk line and the consequence routinely disagree.\n\n"
-            "And the last two panels turn the title on its head: an impurity is a *signed* thing, **not always "
+            "And the last two tabs turn the title on its head: an impurity is a *signed* thing, **not always "
             "a defect.** The same MnS that ruins through-thickness toughness is what makes a steel free-cutting; "
             "the trace vanadium a modern clean-steel spec rejects is exactly what makes the Damascus pattern. "
             "What the impurity *does* depends on the other variable — and sometimes the answer is *good*."
         )
 
-    viz_hint = "Install the figures: `pip install -e .[viz,app]`"
-
     # ---- caching: Streamlit re-executes this whole function on every widget change; un-cached,
     # each slider move re-ran every section's demo pipeline AND rebuilt every figure (measured
     # ~7 s per move). Memoized (same object handed back, no pickling — results are immutable),
     # a move costs only the readout of the section whose knob moved. The builders `_release`
-    # their figures so the cache, not pyplot's registry, owns them; `show` renders each once.
+    # their figures so the cache, not pyplot's registry, owns them; `show_figure` renders each once.
     memo_fig = st.cache_resource(show_spinner=False, max_entries=128)
     impurity_window_overview_figure_c = memo_fig(impurity_window_overview_figure)
     temper_embrittlement_overview_figure_c = memo_fig(temper_embrittlement_overview_figure)
@@ -673,242 +671,213 @@ def main() -> None:
     sulfide_morphology_overview_figure_c = memo_fig(sulfide_morphology_overview_figure)
     wootz_overview_figure_c = memo_fig(wootz_overview_figure)
 
-    def show(fig):
-        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
-        from steel.plots import figure_png
-        st.image(figure_png(fig), width="stretch")
+    tabs = st.tabs(["Cold & red-short", "Temper embrittlement", "One-way embrittlement", "Hydrogen flaking",
+                    "CO porosity", "Hot tearing", "Peritectic cracking", "Sulfide shape", "Wootz pattern"])
 
-    # ---- Cold-short + red-short (the impurity window) ---------------------- #
-    st.subheader("Phosphorus & sulfur — the impurity window (cold-short ↔ red-short)")
-    i1, i2, i3 = st.columns(3)
-    P = i1.slider("Phosphorus (%)", IMP_P_MIN, IMP_P_MAX, 0.30, 0.01)
-    Mn = i2.slider("Manganese (%)", IMP_MN_MIN, IMP_MN_MAX, 0.05, 0.05)
-    S = i3.slider("Sulfur (%)", IMP_S_MIN, IMP_S_MAX, 0.05, 0.005)
-    ir = impurity_readout(P, Mn, S)
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Cold end (DBTT)", ir["dbtt_str"])
-    m2.metric("Hot end (free sulfur)", ir["free_S_str"])
-    m3.metric("Yield (the foil)", ir["yield_str"])
-    (st.error if ir["cold_short"] else st.success)(ir["cold_verdict"])
-    (st.error if ir["red_short"] else st.success)(ir["red_verdict"])
-    st.caption(
-        "Phosphorus is the signed-impurity foil: it strengthens the steel **and** embrittles it (raises both "
-        "yield and the DBTT), where grain refinement is the lone lever that raises strength while lowering the "
-        "DBTT. The two consequences bracket the workable temperature window — brittle below the DBTT at the "
-        "cold/service end, red-short above the eutectic at the forge."
-    )
-    try:
-        show(impurity_window_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[0]:
+        # ---- Cold-short + red-short (the impurity window) ---------------------- #
+        st.subheader("Phosphorus & sulfur — the impurity window (cold-short ↔ red-short)")
+        i1, i2, i3 = st.columns(3)
+        P = i1.slider("Phosphorus (%)", IMP_P_MIN, IMP_P_MAX, 0.30, 0.01)
+        Mn = i2.slider("Manganese (%)", IMP_MN_MIN, IMP_MN_MAX, 0.05, 0.05)
+        S = i3.slider("Sulfur (%)", IMP_S_MIN, IMP_S_MAX, 0.05, 0.005)
+        ir = impurity_readout(P, Mn, S)
+        m1, m2, m3 = st.columns(3)
+        metric_with_note(m1, "Cold end (DBTT)", ir["dbtt_str"], sep=" vs ")
+        metric_with_note(m2, "Hot end (free sulfur)", ir["free_S_str"])
+        m3.metric("Yield (the foil)", ir["yield_str"])
+        (st.error if ir["cold_short"] else st.success)(ir["cold_verdict"])
+        (st.error if ir["red_short"] else st.success)(ir["red_verdict"])
+        model_notes(st,
+            "Phosphorus is the signed-impurity foil: it strengthens the steel **and** embrittles it (raises both "
+            "yield and the DBTT), where grain refinement is the lone lever that raises strength while lowering the "
+            "DBTT. The two consequences bracket the workable temperature window — brittle below the DBTT at the "
+            "cold/service end, red-short above the eutectic at the forge."
+        )
+        show_figure(st, impurity_window_overview_figure_c, fixed=True)
 
-    # ---- Temper embrittlement (reversible) -------------------------------- #
-    st.subheader("Temper embrittlement — the reversible Ni-Cr phosphorus trap")
-    t1, t2 = st.columns(2)
-    te_P = t1.slider("Residual phosphorus (%)", TE_P_MIN, TE_P_MAX, 0.020, 0.001)
-    te_Mo = t2.slider("Molybdenum (% — the cure)", TE_MO_MIN, TE_MO_MAX, 0.0, 0.05)
-    e1, e2 = st.columns(2)
-    cool = e1.radio("Cool through the window", ["slow cool (the failure)", "fast cool"], index=0)
-    exposure = e2.slider("Exposure / temper temperature (°C)", TE_EXPOSURE_MIN, TE_EXPOSURE_MAX, 500.0, 10.0)
-    er = temper_embrittlement_readout(te_P, te_Mo, cool.startswith("slow"), exposure)
-    e3, e4 = st.columns(2)
-    e3.metric("Susceptibility", er["J_str"])
-    e4.metric("Verdict basis", er["why"])
-    (st.error if er["embrittled"] else st.success)(er["verdict"])
-    st.caption(
-        f"The Watanabe J-factor (Mn+Si)(P+Sn)·10⁴ ranks susceptibility; the {er['window_str']}. "
-        "Four independent cures: a fast cool, ≈0.5 % molybdenum (it scavenges the phosphorus — why Ni-Cr "
-        "forgings get a Mo addition), a clean heat (low J), or a reheat above 600 °C (the reversibility that "
-        "names it). No strict tooth — the segregation-nose gate was run on paper and could not be pinned."
-    )
-    try:
-        show(temper_embrittlement_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[1]:
+        # ---- Temper embrittlement (reversible) -------------------------------- #
+        st.subheader("Temper embrittlement — the reversible Ni-Cr phosphorus trap")
+        t1, t2 = st.columns(2)
+        te_P = t1.slider("Residual phosphorus (%)", TE_P_MIN, TE_P_MAX, 0.020, 0.001)
+        te_Mo = t2.slider("Molybdenum (% — the cure)", TE_MO_MIN, TE_MO_MAX, 0.0, 0.05)
+        e1, e2 = st.columns(2)
+        cool = e1.radio("Cool through the window", ["slow cool (the failure)", "fast cool"], index=0)
+        exposure = e2.slider("Exposure / temper temperature (°C)", TE_EXPOSURE_MIN, TE_EXPOSURE_MAX, 500.0, 10.0)
+        er = temper_embrittlement_readout(te_P, te_Mo, cool.startswith("slow"), exposure)
+        e3, e4 = st.columns(2)
+        metric_with_note(e3, "Susceptibility", er["J_str"])
+        statement(e4, "Verdict basis", er["why"])
+        (st.error if er["embrittled"] else st.success)(er["verdict"])
+        model_notes(st,
+            f"The Watanabe J-factor (Mn+Si)(P+Sn)·10⁴ ranks susceptibility; the {er['window_str']}. "
+            "Four independent cures: a fast cool, ≈0.5 % molybdenum (it scavenges the phosphorus — why Ni-Cr "
+            "forgings get a Mo addition), a clean heat (low J), or a reheat above 600 °C (the reversibility that "
+            "names it). No strict tooth — the segregation-nose gate was run on paper and could not be pinned."
+        )
+        show_figure(st, temper_embrittlement_overview_figure_c, fixed=True)
 
-    # ---- Tempered-martensite embrittlement (irreversible) ----------------- #
-    st.subheader("Tempered-martensite embrittlement — the other trough, carbon-driven & one-way")
-    v1, v2 = st.columns(2)
-    tme_grade = v1.selectbox("Grade (its carbon)", TME_GRADES, index=0)
-    peak = v2.slider("Peak temper temperature (°C)", TME_TEMPER_MIN, TME_TEMPER_MAX, 300.0, 10.0)
-    vr = tme_readout(tme_grade, peak)
-    w1, w2 = st.columns(2)
-    w1.metric("Hardened state", vr["martensite_str"])
-    w2.metric("Verdict basis", vr["why"])
-    (st.error if vr["embrittled"] else st.success)(vr["verdict"])
-    st.caption(
-        f"The same frozen quench the spine uses (oil, 10 mm), then a temper into {vr['window_str']}. Two "
-        "gates: enough **carbon** for the cementite films (8620's 0.20 %C is exempt even fully hardened) AND "
-        "a hardened martensitic structure. It is **carbon-driven** — a *clean* medium-carbon steel still "
-        "embrittles, the foil to the reversible (phosphorus) trap — and **irreversible**: the carbide "
-        "morphology is set by the *peak* temper, so dropping back into the trough cannot restore the film."
-    )
-    try:
-        show(tme_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[2]:
+        # ---- Tempered-martensite embrittlement (irreversible) ----------------- #
+        st.subheader("Tempered-martensite embrittlement — the other trough, carbon-driven & one-way")
+        v1, v2 = st.columns(2)
+        tme_grade = v1.selectbox("Grade (its carbon)", TME_GRADES, index=0)
+        peak = v2.slider("Peak temper temperature (°C)", TME_TEMPER_MIN, TME_TEMPER_MAX, 300.0, 10.0)
+        vr = tme_readout(tme_grade, peak)
+        w1, w2 = st.columns(2)
+        metric_with_note(w1, "Hardened state", vr["martensite_str"])
+        statement(w2, "Verdict basis", vr["why"])
+        (st.error if vr["embrittled"] else st.success)(vr["verdict"])
+        model_notes(st,
+            f"The same frozen quench the spine uses (oil, 10 mm), then a temper into {vr['window_str']}. Two "
+            "gates: enough **carbon** for the cementite films (8620's 0.20 %C is exempt even fully hardened) AND "
+            "a hardened martensitic structure. It is **carbon-driven** — a *clean* medium-carbon steel still "
+            "embrittles, the foil to the reversible (phosphorus) trap — and **irreversible**: the carbide "
+            "morphology is set by the *peak* temper, so dropping back into the trough cannot restore the film."
+        )
+        show_figure(st, tme_overview_figure_c, fixed=True)
 
-    # ---- Hydrogen flaking (geometric) ------------------------------------- #
-    st.subheader("Hydrogen flaking — same ladle hydrogen, the section decides")
-    h1, h2 = st.columns(2)
-    section = h1.slider("Section size (mm)", HF_SECTION_MIN_MM, HF_SECTION_MAX_MM, 500, 10)
-    bake = h2.slider("Dehydrogenation bake (h)", HF_BAKE_MIN_H, HF_BAKE_MAX_H, 48.0, 4.0)
-    hr = hydrogen_flaking_readout(section, bake)
-    hm1, hm2 = st.columns(2)
-    hm1.metric("Ladle hydrogen", hr["ladle_str"])
-    hm2.metric("Centre residual", hr["residual_str"])
-    (st.error if hr["flakes"] else st.success)(hr["verdict"])
-    st.caption(
-        f"Whether a part flakes is a *geometric* question, not a number: {hr['needed_str']} — the "
-        "dehydrogenation time scales as section², so a thin section degasses in hours while a heavy forging "
-        "needs days. The bake is the lever. One genuine tooth: the bake time from an independently-pinned "
-        "lattice diffusivity reproduces cited practice (a 500 mm forging → ~10 days) without tuning."
-    )
-    try:
-        show(hydrogen_flaking_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[3]:
+        # ---- Hydrogen flaking (geometric) ------------------------------------- #
+        st.subheader("Hydrogen flaking — same ladle hydrogen, the section decides")
+        h1, h2 = st.columns(2)
+        section = h1.slider("Section size (mm)", HF_SECTION_MIN_MM, HF_SECTION_MAX_MM, 500, 10)
+        bake = h2.slider("Dehydrogenation bake (h)", HF_BAKE_MIN_H, HF_BAKE_MAX_H, 48.0, 4.0)
+        hr = hydrogen_flaking_readout(section, bake)
+        hm1, hm2 = st.columns(2)
+        metric_with_note(hm1, "Ladle hydrogen", hr["ladle_str"], sep=" from ")
+        metric_with_note(hm2, "Centre residual", hr["residual_str"], sep=" at ")
+        (st.error if hr["flakes"] else st.success)(hr["verdict"])
+        model_notes(st,
+            f"Whether a part flakes is a *geometric* question, not a number: {hr['needed_str']} — the "
+            "dehydrogenation time scales as section², so a thin section degasses in hours while a heavy forging "
+            "needs days. The bake is the lever. One genuine tooth: the bake time from an independently-pinned "
+            "lattice diffusivity reproduces cited practice (a 500 mm forging → ~10 days) without tuning."
+        )
+        show_figure(st, hydrogen_flaking_overview_figure_c, fixed=True)
 
-    # ---- Gas (CO) porosity (carbon-aware) --------------------------------- #
-    st.subheader("Gas (CO) porosity — same oxygen spec, the carbon decides")
-    p1, p2 = st.columns(2)
-    gp_grade = p1.selectbox("Grade (its carbon)", GP_GRADES, index=0)
-    al = p2.slider("Aluminium kill (% — the deox lever)", GP_AL_MIN, GP_AL_MAX, 0.0015, 0.0005, format="%.4f")
-    pr = gas_porosity_readout(gp_grade, al)
-    pm1, pm2 = st.columns(2)
-    pm1.metric("Dissolved oxygen", pr["oxygen_str"])
-    pm2.metric("Refining's risk line", pr["risk_str"])
-    (st.error if pr["porous"] else st.success)(pr["verdict"])
-    st.caption(
-        "Refining's risk line is carbon-blind (O > 30 ppm). Whether a casting blows CO holes is set by the "
-        "carbon the oxygen reacts with: gas evolves where [%C]·[%O] crosses the CO equilibrium. A high-carbon "
-        "heat can sit on the line and blow holes while carrying *less* oxygen than a sound low-carbon one — "
-        "the carbon decides. A full aluminium kill (the deox lever) drops the oxygen under the line and saves it."
-    )
-    try:
-        show(gas_porosity_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[4]:
+        # ---- Gas (CO) porosity (carbon-aware) --------------------------------- #
+        st.subheader("Gas (CO) porosity — same oxygen spec, the carbon decides")
+        p1, p2 = st.columns(2)
+        gp_grade = p1.selectbox("Grade (its carbon)", GP_GRADES, index=0)
+        al = p2.slider("Aluminium kill (% — the deox lever)", GP_AL_MIN, GP_AL_MAX, 0.0015, 0.0005, format="%.4f")
+        pr = gas_porosity_readout(gp_grade, al)
+        pm1, pm2 = st.columns(2)
+        metric_with_note(pm1, "Dissolved oxygen", pr["oxygen_str"], sep=" at ")
+        statement(pm2, "Refining's risk line", pr["risk_str"])
+        (st.error if pr["porous"] else st.success)(pr["verdict"])
+        model_notes(st,
+            "Refining's risk line is carbon-blind (O > 30 ppm). Whether a casting blows CO holes is set by the "
+            "carbon the oxygen reacts with: gas evolves where [%C]·[%O] crosses the CO equilibrium. A high-carbon "
+            "heat can sit on the line and blow holes while carrying *less* oxygen than a sound low-carbon one — "
+            "the carbon decides. A full aluminium kill (the deox lever) drops the oxygen under the line and saves it."
+        )
+        show_figure(st, gas_porosity_overview_figure_c, fixed=True)
 
-    # ---- Hot-tearing (segregation-amplified) ------------------------------ #
-    st.subheader("Hot-tearing — same sulfur, the Mn:S in the last liquid decides")
-    o1, o2 = st.columns(2)
-    ht_Mn = o1.slider("Manganese (%)", HT_MN_MIN, HT_MN_MAX, 0.30, 0.05)
-    ht_S = o2.slider("Sulfur (%)", HT_S_MIN, HT_S_MAX, 0.030, 0.005)
-    or_ = hot_tear_readout(ht_Mn, ht_S)
-    n1, n2 = st.columns(2)
-    n1.metric("Mn:S, bulk → film", or_["bulk_str"])
-    n2.metric("Slag's risk line", or_["risk_str"])
-    (st.error if or_["hot_tear"] else st.success)(or_["verdict"])
-    st.caption(
-        "Slag's risk line is flat and Mn-blind (S > 0.040 %). Whether a casting tears is set by the Mn:S in "
-        "the **last liquid to freeze** — Scheil enrichment piles sulfur up faster than manganese, so the "
-        "interdendritic film is far poorer than the bath. The Mushet manganese is the lever, only the "
-        f"threshold is in the *tens* (bulk Mn:S ≈ {or_['critical_bulk']:.0f}), not 1.71, reproducing the "
-        "empirical 'castings need Mn:S ≳ 20' rule."
-    )
-    try:
-        show(hot_tear_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[5]:
+        # ---- Hot-tearing (segregation-amplified) ------------------------------ #
+        st.subheader("Hot-tearing — same sulfur, the Mn:S in the last liquid decides")
+        o1, o2 = st.columns(2)
+        ht_Mn = o1.slider("Manganese (%)", HT_MN_MIN, HT_MN_MAX, 0.30, 0.05)
+        ht_S = o2.slider("Sulfur (%)", HT_S_MIN, HT_S_MAX, 0.030, 0.005)
+        or_ = hot_tear_readout(ht_Mn, ht_S)
+        n1, n2 = st.columns(2)
+        statement(n1, "Mn:S, bulk → film", or_["bulk_str"])
+        statement(n2, "Slag's risk line", or_["risk_str"])
+        (st.error if or_["hot_tear"] else st.success)(or_["verdict"])
+        model_notes(st,
+            "Slag's risk line is flat and Mn-blind (S > 0.040 %). Whether a casting tears is set by the Mn:S in "
+            "the **last liquid to freeze** — Scheil enrichment piles sulfur up faster than manganese, so the "
+            "interdendritic film is far poorer than the bath. The Mushet manganese is the lever, only the "
+            f"threshold is in the *tens* (bulk Mn:S ≈ {or_['critical_bulk']:.0f}), not 1.71, reproducing the "
+            "empirical 'castings need Mn:S ≳ 20' rule."
+        )
+        show_figure(st, hot_tear_overview_figure_c, fixed=True)
 
-    # ---- Peritectic surface cracking (the third casting defect, carbon-driven) ---- #
-    st.subheader("Peritectic surface cracking — the carbon decides, and more carbon is safer")
-    k1, k2 = st.columns(2)
-    pk_C = k1.slider("Nominal carbon (%)", PK_C_MIN, PK_C_MAX, 0.11, 0.01)
-    pk_alloy = k2.radio("Ferrite stabilizers (Si+Cr)", ["none", "+0.5 Si +1.0 Cr"], index=0)
-    kr = peritectic_readout(pk_C, pk_alloy.startswith("+"))
-    km1, km2 = st.columns(2)
-    km1.metric("Carbon equivalent", kr["cp_str"])
-    km2.metric("Ferrite potential (Wolf)", kr["fp_str"])
-    (st.error if kr["crack"] else st.success)(kr["verdict"])
-    st.caption(
-        "The carbon sibling of hot-tearing — but read on the **nominal** aim chemistry, never the Scheil last "
-        "liquid: the δ→γ peritectic contraction is a primary-shell phenomenon. The worst surface-crackers are "
-        "the hypo-peritectic ~0.10–0.16 %C grades; a leaner *or* a richer steel casts more soundly, so the hero "
-        "is non-monotonic. The second lever is alloying: at a fixed 0.20 %C, ferrite stabilizers (Si+Cr) pull "
-        "the carbon-equivalent Cp *into* the crack band — same carbon, the alloying decides. No strict tooth — "
-        "Wolf's FP band is a cited classifier, the Fe–C lever rule the by-construction mechanism."
-    )
-    try:
-        show(peritectic_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[6]:
+        # ---- Peritectic surface cracking (the third casting defect, carbon-driven) ---- #
+        st.subheader("Peritectic surface cracking — the carbon decides, and more carbon is safer")
+        k1, k2 = st.columns(2)
+        pk_C = k1.slider("Nominal carbon (%)", PK_C_MIN, PK_C_MAX, 0.11, 0.01)
+        pk_alloy = k2.radio("Ferrite stabilizers (Si+Cr)", ["none", "+0.5 Si +1.0 Cr"], index=0)
+        kr = peritectic_readout(pk_C, pk_alloy.startswith("+"))
+        km1, km2 = st.columns(2)
+        metric_with_note(km1, "Carbon equivalent", kr["cp_str"])
+        metric_with_note(km2, "Ferrite potential (Wolf)", kr["fp_str"])
+        (st.error if kr["crack"] else st.success)(kr["verdict"])
+        model_notes(st,
+            "The carbon sibling of hot-tearing — but read on the **nominal** aim chemistry, never the Scheil last "
+            "liquid: the δ→γ peritectic contraction is a primary-shell phenomenon. The worst surface-crackers are "
+            "the hypo-peritectic ~0.10–0.16 %C grades; a leaner *or* a richer steel casts more soundly, so the hero "
+            "is non-monotonic. The second lever is alloying: at a fixed 0.20 %C, ferrite stabilizers (Si+Cr) pull "
+            "the carbon-equivalent Cp *into* the crack band — same carbon, the alloying decides. No strict tooth — "
+            "Wolf's FP band is a cited classifier, the Fe–C lever rule the by-construction mechanism."
+        )
+        show_figure(st, peritectic_overview_figure_c, fixed=True)
 
-    # ---- The signed foils — an impurity is not always a defect --------------- #
-    st.markdown("---")
-    st.markdown(
-        "### Not every impurity is a defect — the *signed* foils\n"
-        "The two panels below flip the title: the same impurity that is a liability one way is an **asset** "
-        "the other. What it does is set by a second variable — the shape of the sulfide, or the intent to forge "
-        "a pattern — not by how much of it there is."
-    )
+    with tabs[7]:
+        # ---- Sulfide morphology (the signed sulfur foil — shape decides) -------- #
+        st.subheader("Sulfide morphology — same sulfur, the *shape* decides (machinable vs tough)")
+        sm1, sm2 = st.columns(2)
+        sm_grade = sm1.selectbox("Heat", list(SM_BACKBONES), index=0)
+        sm_shape = sm2.radio("Sulfide shape", ["as-rolled (stringers)", "shape-controlled (globular)"], index=0)
+        smr = sulfide_morphology_readout(sm_grade, sm_shape.startswith("shape"))
+        sn1, sn2 = st.columns(2)
+        metric_with_note(sn1, "Machinability (the asset)", smr["mach_str"])
+        metric_with_note(sn2, "Through-thickness toughness", smr["transverse_str"])
+        (st.success if smr["free_machining"] else st.warning)(smr["free_verdict"])
+        (st.error if smr["anisotropic"] else st.success)(smr["aniso_verdict"])
+        model_notes(st,
+            "Slag's risk line is flat and shape-blind (S > 0.040 %), and it fires on every free-machining grade by "
+            "design — because that sulfur is added *on purpose*. The MnS it forms is signed: a chip-breaking asset "
+            "by **volume**, a through-thickness toughness liability by **shape**. Take the resulfurized 1144 and "
+            "switch the shape: it stays free-machining either way, but globularizing the MnS (a calcium treatment) "
+            "clears the anisotropy the elongated stringers caused — the lever is the shape, not the sulfur. The "
+            "plain 1045 carries too little MnS to free-machine at all: low sulfur buys toughness, not both."
+        )
+        show_figure(st, sulfide_morphology_overview_figure_c, fixed=True)
 
-    # ---- Sulfide morphology (the signed sulfur foil — shape decides) -------- #
-    st.subheader("Sulfide morphology — same sulfur, the *shape* decides (machinable vs tough)")
-    sm1, sm2 = st.columns(2)
-    sm_grade = sm1.selectbox("Heat", list(SM_BACKBONES), index=0)
-    sm_shape = sm2.radio("Sulfide shape", ["as-rolled (stringers)", "shape-controlled (globular)"], index=0)
-    smr = sulfide_morphology_readout(sm_grade, sm_shape.startswith("shape"))
-    sn1, sn2 = st.columns(2)
-    sn1.metric("Machinability (the asset)", smr["mach_str"])
-    sn2.metric("Through-thickness toughness", smr["transverse_str"])
-    (st.success if smr["free_machining"] else st.warning)(smr["free_verdict"])
-    (st.error if smr["anisotropic"] else st.success)(smr["aniso_verdict"])
-    st.caption(
-        "Slag's risk line is flat and shape-blind (S > 0.040 %), and it fires on every free-machining grade by "
-        "design — because that sulfur is added *on purpose*. The MnS it forms is signed: a chip-breaking asset "
-        "by **volume**, a through-thickness toughness liability by **shape**. Take the resulfurized 1144 and "
-        "switch the shape: it stays free-machining either way, but globularizing the MnS (a calcium treatment) "
-        "clears the anisotropy the elongated stringers caused — the lever is the shape, not the sulfur. The "
-        "plain 1045 carries too little MnS to free-machine at all: low sulfur buys toughness, not both."
-    )
-    try:
-        show(sulfide_morphology_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[8]:
+        # ---- Wootz / Damascus banding (the signed GOOD-impurity foil) ---------- #
+        st.subheader("Wootz / Damascus banding — the trace impurity a clean spec rejects *makes* the pattern")
+        wz1, wz2, wz3 = st.columns(3)
+        wz_C = wz1.slider("Carbon (%)", WZ_C_MIN, WZ_C_MAX, 1.50, 0.05)
+        wz_V = wz2.slider("Trace vanadium (ppm)", WZ_V_MIN, WZ_V_MAX, 60.0, 5.0)
+        wz_peak = wz3.slider("Forging peak (°C)", WZ_FORGE_MIN_C, WZ_FORGE_MAX_C, 882.0, 5.0)
+        wzr = wootz_readout(wz_C, wz_V, wz_peak)
+        wm1, wm2 = st.columns(2)
+        metric_with_note(wm1, "Trace carbide-former", wzr["former_str"])
+        statement(wm2, "The three gates", wzr["gates_str"])
+        if wzr["tier"] == "patterned":
+            st.success(wzr["verdict"])
+        elif wzr["tier"] == "failed":
+            st.error(wzr["verdict"])
+        else:
+            st.info(wzr["verdict"])
+        model_notes(st,
+            "The inversion of every other panel: the Damascus pattern needs a trace carbide-former (vanadium ≥ "
+            "40 ppm) — the very 'impurity' a modern clean-steel spec rejects. *Bad steel* and *good steel* are the "
+            "same composition, signed either way. Three gates must all hold: **hypereutectoid carbon** (a "
+            "proeutectoid cementite network to band), the **V threshold** (the trace former), and **cyclic forging "
+            "50–100 °C below A_cm** (hot enough fully dissolves the cementite). The flag fires *only* under intent — "
+            "a heat forged as wootz whose trace former fell short (a clean modern stock); a plain-carbon or "
+            "wrongly-forged bar never intended a pattern, so it raises none. No tooth — three cited gates over the "
+            "same casting Scheil engine the centerline-defect uses, run with the opposite sign (γ-phase enrichment)."
+        )
+        show_figure(st, wootz_overview_figure_c, fixed=True)
 
-    # ---- Wootz / Damascus banding (the signed GOOD-impurity foil) ---------- #
-    st.subheader("Wootz / Damascus banding — the trace impurity a clean spec rejects *makes* the pattern")
-    wz1, wz2, wz3 = st.columns(3)
-    wz_C = wz1.slider("Carbon (%)", WZ_C_MIN, WZ_C_MAX, 1.50, 0.05)
-    wz_V = wz2.slider("Trace vanadium (ppm)", WZ_V_MIN, WZ_V_MAX, 60.0, 5.0)
-    wz_peak = wz3.slider("Forging peak (°C)", WZ_FORGE_MIN_C, WZ_FORGE_MAX_C, 882.0, 5.0)
-    wzr = wootz_readout(wz_C, wz_V, wz_peak)
-    wm1, wm2 = st.columns(2)
-    wm1.metric("Trace carbide-former", wzr["former_str"])
-    wm2.metric("The three gates", wzr["gates_str"])
-    if wzr["tier"] == "patterned":
-        st.success(wzr["verdict"])
-    elif wzr["tier"] == "failed":
-        st.error(wzr["verdict"])
-    else:
-        st.info(wzr["verdict"])
-    st.caption(
-        "The inversion of every other panel: the Damascus pattern needs a trace carbide-former (vanadium ≥ "
-        "40 ppm) — the very 'impurity' a modern clean-steel spec rejects. *Bad steel* and *good steel* are the "
-        "same composition, signed either way. Three gates must all hold: **hypereutectoid carbon** (a "
-        "proeutectoid cementite network to band), the **V threshold** (the trace former), and **cyclic forging "
-        "50–100 °C below A_cm** (hot enough fully dissolves the cementite). The flag fires *only* under intent — "
-        "a heat forged as wootz whose trace former fell short (a clean modern stock); a plain-carbon or "
-        "wrongly-forged bar never intended a pattern, so it raises none. No tooth — three cited gates over the "
-        "same casting Scheil engine the centerline-defect uses, run with the opposite sign (γ-phase enrichment)."
-    )
-    try:
-        show(wootz_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
-
-    st.markdown("---")
-    st.caption(
+    # ---- footer
+    model_notes(st,
         "Where the numbers come from: cold/red-short (`grain`, `hot_work`), temper embrittlement "
         "(`temper_embrittlement`), tempered-martensite embrittlement "
         "(`tempered_martensite_embrittlement`), hydrogen flaking (`hydrogen_flaking`), gas porosity "
         "(`gas_porosity`), hot-tearing (`hot_tear`), peritectic cracking (`peritectic`), and the signed foils "
         "— sulfide morphology (`sulfide_morphology`) and wootz banding (`wootz`). Each is sealed behind its own "
-        "validation triad; this surface adds reach, not physics (ADR 0002). Production lives in the *ore → "
-        "billet* app; heat-treatment in the back-end app — this is the third panel of the triptych."
-    )
+        "validation triad; this surface adds reach, not physics. Production lives in the *ore → "
+        "billet* app; heat-treatment in the back-end app — this is the third of the three."
+    , label="Where the numbers come from")
 
 
 if __name__ == "__main__":

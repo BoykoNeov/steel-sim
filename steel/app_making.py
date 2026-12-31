@@ -512,41 +512,34 @@ def main() -> None:
     an ``st.info`` hint).
     """
     import streamlit as st
+    from steel._ui import metric_with_note, model_notes, show_figure
 
     st.set_page_config(page_title="Steel-making — ore to billet", layout="wide")
     st.title("Steel-making: ore → billet")
     st.caption(
-        "A thin what-if skin on the validated **front-end** chain (Steel plan §7) — the twin of the "
-        "back-end heat-treatment app. Every number is produced by a model sealed behind its own "
-        "validation triad; this UI only turns the knobs (ADR 0002)."
+        "Follow a heat from iron ore to a cast billet, one stage per tab, in process order. Next stops: "
+        "`steel/app.py` (heat treatment) and `steel/app_consequences.py` (what goes wrong)."
     )
 
-    with st.expander("What is the front end? — the 30-second mental model", expanded=True):
+    with st.expander("New here? How a steel gets made, in 30 seconds"):
         st.markdown(
             "The back-end app starts from a *finished grade* and asks how to heat-treat it. **This app "
             "is everything that happens first** — how the grade gets made:\n\n"
-            "1. **Reduction (F1)** — pull the oxygen off iron ore with carbon (the blast furnace).\n"
-            "2. **Refining (F2)** — burn out the carbon, kill the dissolved oxygen, and partition "
+            "1. **Reduction** — pull the oxygen off iron ore with carbon (the blast furnace).\n"
+            "2. **Refining** — burn out the carbon, kill the dissolved oxygen, and partition "
             "phosphorus/sulfur into a slag.\n"
-            "3. **Ladle trim (F3)** — add the ferroalloys that turn plain iron into the target grade.\n"
-            "4. **Casting (F4)** — freeze it into a billet, where segregation is locked in.\n\n"
+            "3. **Ladle trim** — add the ferroalloys that turn plain iron into the target grade.\n"
+            "4. **Casting** — freeze it into a billet, where segregation is locked in.\n\n"
             "The thread tying them together is one rule: **an upstream mistake propagates** — under-dose "
             "the alloy or miss the trim, and the *same* downstream quench lands a soft core. The back end "
             "is the judge; the front end is where the verdict is decided."
         )
 
-    st.sidebar.header("Front-end stages")
-    st.sidebar.markdown(
-        "Each section below is an independent stage with its own knobs — there is no single spine knob "
-        "(the stages compose by the `Heat` they hand on, not by a shared slider)."
-    )
-    viz_hint = "Install the figures: `pip install -e .[viz,app]`"
-
     # ---- caching: Streamlit re-executes this whole function on every widget change; un-cached,
     # each slider move re-ran every section's demo pipeline AND rebuilt every figure (measured
     # ~7 s per move). Memoized (same object handed back, no pickling — results are immutable),
     # a move costs only the readout of the section whose knob moved. The builders `_release`
-    # their figures so the cache, not pyplot's registry, owns them; `show` renders each once.
+    # their figures so the cache, not pyplot's registry, owns them; `show_figure` renders each once.
     memo_fig = st.cache_resource(show_spinner=False, max_entries=128)
     reduction_overview_figure_c = memo_fig(reduction_overview_figure)
     spine_overview_figure_c = memo_fig(spine_overview_figure)
@@ -560,202 +553,182 @@ def main() -> None:
     solidification_compute_c = st.cache_resource(
         show_spinner="Solving the chill-slab solidification field…")(solidification_compute)
 
-    def show(fig):
-        """Display a (cached) figure — rendered once, re-displayed as bytes on every later rerun."""
-        from steel.plots import figure_png
-        st.image(figure_png(fig), width="stretch")
+    tabs = st.tabs(["1 · Reduction", "2 · Deoxidation", "2 · Slag", "3 · Ladle trim", "3 · Carbon carry-in",
+                    "3 · Kill before trim", "4 · Casting", "4 · Solidification", "Upstream → downstream"])
 
-    # ---- F1 — reduction ---------------------------------------------------- #
-    st.subheader("F1 · Reduction — can carbon pull the oxygen off iron?")
-    T_red = st.slider("Furnace temperature (°C)", int(RED_T_MIN), int(RED_T_MAX), 1200, 25)
-    rr = reduction_readout(float(T_red))
-    c1, c2, c3 = st.columns(3)
-    c1.metric("C→CO free energy", rr["g_carbon"])
-    c2.metric("Fe→FeO free energy", rr["g_wustite"])
-    c3.metric("Crossover", f"{rr['crossover_C']:.0f} °C")
-    (st.success if rr["carbon_reduces_wustite"] else st.warning)(rr["verdict"])
-    st.caption(
-        f"Oxide stability at {T_red} °C, most stable first (the deoxidizer ladder): "
-        + " < ".join(rr["hierarchy_order"])
-        + " — the same order F1's Ellingham diagram draws, the order the ladle kill chemistry reads."
-    )
-    try:
-        show(reduction_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[0]:
+        # ---- F1 — reduction ---------------------------------------------------- #
+        st.subheader("Reduction — can carbon pull the oxygen off iron?")
+        T_red = st.slider("Furnace temperature (°C)", int(RED_T_MIN), int(RED_T_MAX), 1200, 25)
+        rr = reduction_readout(float(T_red))
+        c1, c2, c3 = st.columns(3)
+        c1.metric("C→CO free energy", rr["g_carbon"])
+        c2.metric("Fe→FeO free energy", rr["g_wustite"])
+        c3.metric("Crossover", f"{rr['crossover_C']:.0f} °C")
+        (st.success if rr["carbon_reduces_wustite"] else st.warning)(rr["verdict"])
+        st.caption(
+            f"Oxide stability at {T_red} °C, most stable first (the deoxidizer ladder): "
+            + " < ".join(rr["hierarchy_order"])
+            + " — the same order the Ellingham diagram draws, the order the ladle kill chemistry reads."
+        )
+        show_figure(st, reduction_overview_figure_c, fixed=True)
 
-    # ---- the spine --------------------------------------------------------- #
-    st.subheader("The spine — an upstream alloy mistake propagates to a downstream defect")
-    s1, s2 = st.columns(2)
-    Cr = s1.slider("Cr dose on a 4140 (%)", 0.0, 1.20, SPINE_CR_NOMINAL, 0.05)
-    Mo = s2.slider("Mo dose on a 4140 (%)", 0.0, 0.30, SPINE_MO_NOMINAL, 0.01)
-    sr = spine_readout(Cr, Mo)
-    m1, m2 = st.columns(2)
-    m1.metric("Core martensite (oil quench)", sr["martensite_str"])
-    m2.metric("Core hardness", sr["HV_str"])
-    (st.error if sr["soft_core"] else st.success)(sr["verdict"])
-    st.caption(
-        "Same oil quench, same section — only Cr/Mo differ. The soft-core flag is **not** scripted: it "
-        f"is the martensite fraction crossing the {sr['spec_str']} spec, carried on the Heat downstream."
-    )
-    try:
-        show(spine_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[8]:
+        # ---- the spine --------------------------------------------------------- #
+        st.subheader("Upstream → downstream — an alloy mistake becomes a soft core")
+        s1, s2 = st.columns(2)
+        Cr = s1.slider("Cr dose on a 4140 (%)", 0.0, 1.20, SPINE_CR_NOMINAL, 0.05)
+        Mo = s2.slider("Mo dose on a 4140 (%)", 0.0, 0.30, SPINE_MO_NOMINAL, 0.01)
+        sr = spine_readout(Cr, Mo)
+        m1, m2 = st.columns(2)
+        m1.metric("Core martensite (oil quench)", sr["martensite_str"])
+        m2.metric("Core hardness", sr["HV_str"])
+        (st.error if sr["soft_core"] else st.success)(sr["verdict"])
+        st.caption(
+            "Same oil quench, same section — only Cr/Mo differ. The soft-core flag is **not** scripted: it "
+            f"is the martensite fraction crossing the {sr['spec_str']} spec, carried on the Heat downstream."
+        )
+        show_figure(st, spine_overview_figure_c, fixed=True)
 
-    # ---- F2 — refining (deoxidation) -------------------------------------- #
-    st.subheader("F2 · Deoxidation — kill the dissolved oxygen (and why aluminium has a sweet spot)")
-    d1, d2 = st.columns(2)
-    deox = d1.selectbox("Deoxidizer", DEOX_SYMBOLS, index=0)
-    level = d2.slider("Addition level (%)", DEOX_LEVEL_MIN, DEOX_LEVEL_MAX, 0.05, 0.01)
-    fr = refining_deox_readout(deox, level)
-    o1, o2 = st.columns(2)
-    o1.metric(f"Dissolved O after {fr['deox_name']}", fr["oxygen_str"])
-    o2.metric("Same, ignoring the interaction", fr["oxygen_cartoon_str"])
-    st.caption(
-        f"The two differ because the Sigworth–Elliott interaction bends the Al–O curve through a "
-        f"**minimum** — {fr['al_min_str']}. Below it, more aluminium re-raises oxygen. "
-        f"The C–O product benchmark: [%C][%O] ≈ {fr['co_product']:.4f} (cf. measured BOF/EAF)."
-    )
-    st.table(fr["hierarchy_rows"])
-    try:
-        show(refining_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[1]:
+        # ---- F2 — refining (deoxidation) -------------------------------------- #
+        st.subheader("Deoxidation — kill the dissolved oxygen (and why aluminium has a sweet spot)")
+        d1, d2 = st.columns(2)
+        deox = d1.selectbox("Deoxidizer", DEOX_SYMBOLS, index=0)
+        level = d2.slider("Addition level (%)", DEOX_LEVEL_MIN, DEOX_LEVEL_MAX, 0.05, 0.01)
+        fr = refining_deox_readout(deox, level)
+        o1, o2 = st.columns(2)
+        o1.metric(f"Dissolved O after {fr['deox_name']}", fr["oxygen_str"])
+        o2.metric("Same, ignoring the interaction", fr["oxygen_cartoon_str"])
+        st.caption(
+            f"The two differ because the Sigworth–Elliott interaction bends the Al–O curve through a "
+            f"**minimum** — {fr['al_min_str']}. Past it, more aluminium *raises* the oxygen again. "
+            f"The C–O product benchmark: [%C][%O] ≈ {fr['co_product']:.4f} (cf. measured BOF/EAF)."
+        )
+        st.table(fr["hierarchy_rows"])
+        show_figure(st, refining_overview_figure_c, fixed=True)
 
-    # ---- F2 — slag partition ---------------------------------------------- #
-    st.subheader("F2 · Slag partition — dephosphorize (oxidizing) and desulfurize (reducing)")
-    g1, g2 = st.columns(2)
-    slag_name = g1.selectbox("Refining slag", list(SLAGS), index=1)
-    o_ppm = g2.slider("Dissolved oxygen for L_S (ppm)", SLAG_O_MIN, SLAG_O_MAX, 30.0, 1.0)
-    gr = slag_partition_readout(slag_name, float(o_ppm))
-    p1, p2 = st.columns(2)
-    p1.metric("Phosphorus partition", gr["L_P_str"])
-    p2.metric("Sulfur partition", gr["L_S_str"])
-    st.caption(
-        f"{gr['basicity_str']} · optical basicity Λ = {gr['optical_basicity']:.2f}. "
-        f"{gr['dephos_verdict']}. P removal is *oxidizing* (needs slag FeO), S removal is *reducing* "
-        "(needs a killed, low-oxygen bath) — opposite oxygen dependence from independent sources."
-    )
-    try:
-        show(slag_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[2]:
+        # ---- F2 — slag partition ---------------------------------------------- #
+        st.subheader("Slag partition — dephosphorize (oxidizing) and desulfurize (reducing)")
+        g1, g2 = st.columns(2)
+        slag_name = g1.selectbox("Refining slag", list(SLAGS), index=1)
+        o_ppm = g2.slider("Dissolved oxygen for L_S (ppm)", SLAG_O_MIN, SLAG_O_MAX, 30.0, 1.0)
+        gr = slag_partition_readout(slag_name, float(o_ppm))
+        p1, p2 = st.columns(2)
+        p1.metric("Phosphorus partition", gr["L_P_str"])
+        metric_with_note(p2, "Sulfur partition", gr["L_S_str"])
+        st.caption(
+            f"{gr['basicity_str']} · optical basicity Λ = {gr['optical_basicity']:.2f}. "
+            f"{gr['dephos_verdict']}. P removal is *oxidizing* (needs slag FeO), S removal is *reducing* "
+            "(needs a killed, low-oxygen bath) — opposite oxygen dependence from independent sources."
+        )
+        show_figure(st, slag_overview_figure_c, fixed=True)
 
-    # ---- F3 — ladle trim --------------------------------------------------- #
-    st.subheader("F3 · Ladle trim — add the alloys, and recovery decides whether it lands")
-    recovery = st.slider("Cr/Mo recovery (fraction of the assumed yield)",
-                         LADLE_RECOVERY_MIN, LADLE_RECOVERY_MAX, 1.0, 0.05)
-    lr = ladle_trim_readout(float(recovery))
-    l1, l2 = st.columns(2)
-    l1.metric("Landed alloy", lr["landed_str"])
-    l2.metric("At the oil quench", lr["martensite_str"])
-    (st.error if lr["off_grade"] else st.success)(lr["grade_verdict"])
-    if lr["soft_core"]:
-        st.error("…and it soft-cores at the quench — one mistake, two flags (off-grade + soft-core).")
-    st.caption(
-        "Additions are sized for the assumed recovery; an under-killed bath that under-delivers lands the "
-        "heat short. Off-grade is F3's front-end early warning; the soft core is the validated back-end "
-        "consequence of the same shortfall."
-    )
-    try:
-        show(ladle_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[3]:
+        # ---- F3 — ladle trim --------------------------------------------------- #
+        st.subheader("Ladle trim — add the alloys, and recovery decides whether it lands")
+        recovery = st.slider("Cr/Mo recovery (fraction of the assumed yield)",
+                             LADLE_RECOVERY_MIN, LADLE_RECOVERY_MAX, 1.0, 0.05)
+        lr = ladle_trim_readout(float(recovery))
+        l1, l2 = st.columns(2)
+        l1.metric("Landed alloy", lr["landed_str"])
+        l2.metric("At the oil quench", lr["martensite_str"])
+        (st.error if lr["off_grade"] else st.success)(lr["grade_verdict"])
+        if lr["soft_core"]:
+            st.error("…and it soft-cores at the quench — one mistake, two flags (off-grade + soft-core).")
+        st.caption(
+            "Additions are sized for the assumed recovery; an under-killed bath that under-delivers lands the "
+            "heat short. Off-grade is the ladle's early warning; the soft core is the validated back-end "
+            "consequence of the same shortfall."
+        )
+        show_figure(st, ladle_overview_figure_c, fixed=True)
 
-    # ---- F3 — carbon carry-in (the ferroalloy carbon grade decides) -------- #
-    st.subheader("F3 · Carbon carry-in — the *same* trim, but the ferroalloy carbon grade decides")
-    carryin_alloy = st.radio(
-        "Ferroalloy grade",
-        ["high-carbon (charge-grade, ~6–8 %C)", "low-carbon (refined)"],
-        index=0,
-    )
-    cir = ladle_carbon_carryin_readout(carryin_alloy.startswith("low"))
-    ci1, ci2 = st.columns(2)
-    ci1.metric("Landed carbon", cir["landed_str"])
-    ci2.metric("At the oil quench", cir["hardness_str"])
-    (st.error if cir["off_grade"] else st.success)(cir["grade_verdict"])
-    st.caption(
-        "A *different* ladle mistake than the recovery shortfall above: charge-grade ferrochrome/ferromanganese "
-        f"carry ~6–8 % carbon, so the 4140 trim drags **{cir['pickup_str']}** in — ~40 % of the grade's own "
-        "carbon — and pushes it off the carbon window into an over-hard steel. The refined low-carbon "
-        "ferroalloys (the reason they exist, and cost more) keep the carbon on aim. Mass-balance over "
-        "representative assays — an order-of-magnitude coherence number, no fitted constant."
-    )
-    try:
-        show(carbon_carryin_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[4]:
+        # ---- F3 — carbon carry-in (the ferroalloy carbon grade decides) -------- #
+        st.subheader("Carbon carry-in — the *same* trim, but the ferroalloy carbon grade decides")
+        carryin_alloy = st.radio(
+            "Ferroalloy grade",
+            ["high-carbon (charge-grade, ~6–8 %C)", "low-carbon (refined)"],
+            index=0,
+        )
+        cir = ladle_carbon_carryin_readout(carryin_alloy.startswith("low"))
+        ci1, ci2 = st.columns(2)
+        metric_with_note(ci1, "Landed carbon", cir["landed_str"])
+        ci2.metric("At the oil quench", cir["hardness_str"])
+        (st.error if cir["off_grade"] else st.success)(cir["grade_verdict"])
+        model_notes(st,
+            "A *different* ladle mistake than the recovery shortfall above: charge-grade ferrochrome/ferromanganese "
+            f"carry ~6–8 % carbon, so the 4140 trim drags **{cir['pickup_str']}** in — ~40 % of the grade's own "
+            "carbon — and pushes it off the carbon window into an over-hard steel. The refined low-carbon "
+            "ferroalloys (the reason they exist, and cost more) keep the carbon on aim. Mass-balance over "
+            "representative assays — an order-of-magnitude coherence number, no fitted constant."
+        )
+        show_figure(st, carbon_carryin_overview_figure_c, fixed=True)
 
-    # ---- F2 → F3 — the deox→recovery seam (modest, sub-window) ------------- #
-    st.subheader("F2 → F3 · Deox → recovery — the kill's leftover oxygen taxes the oxidizable alloys")
-    kill = st.radio("Deoxidation before the trim", list(DEOX_KILLS), index=0)
-    dr = ladle_deox_recovery_readout(kill)
-    dr1, dr2, dr3 = st.columns(3)
-    dr1.metric("Dissolved oxygen", dr["oxygen_str"])
-    dr2.metric("Recovery tax", dr["tax_str"])
-    dr3.metric("Landed manganese", dr["landed_str"])
-    st.info(dr["verdict"])
-    if dr["porosity_risk"]:
-        st.warning("…and the insufficient kill leaves the heat over the 30 ppm porosity-risk line (F2's own flag).")
-    st.caption(
-        "The seam from F2's deox state to F3's recovery: the dissolved oxygen the kill leaves does not vanish "
-        "when the alloys go in — it ties up a stoichiometric mass of the **oxidizable** trim elements (Mn, Si) "
-        "as oxide, so they land below nominal. The **noble** Cr/Mo/Ni are oxygen-independent (their real losses "
-        "are slag reoxidation — the named ceiling). The order of operations is *kill before you trim*. The "
-        "effect is honest but **modest** — sub-window at these carbons — which is exactly *why* the gross "
-        "under-trim hero in the panel above has to be hand-set: the coupling alone cannot drive a heat off grade."
-    )
-    try:
-        show(deox_recovery_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[5]:
+        # ---- F2 → F3 — the deox→recovery seam (modest, sub-window) ------------- #
+        st.subheader("Kill before you trim — the kill's leftover oxygen taxes the oxidizable alloys")
+        kill = st.radio("Deoxidation before the trim", list(DEOX_KILLS), index=0)
+        dr = ladle_deox_recovery_readout(kill)
+        dr1, dr2, dr3 = st.columns(3)
+        metric_with_note(dr1, "Dissolved oxygen", dr["oxygen_str"], sep=" after ")
+        metric_with_note(dr2, "Recovery tax", dr["tax_str"])
+        metric_with_note(dr3, "Landed manganese", dr["landed_str"])
+        st.info(dr["verdict"])
+        if dr["porosity_risk"]:
+            st.warning("…and the insufficient kill leaves the heat over the 30 ppm porosity-risk line (refining's own flag).")
+        model_notes(st,
+            "The dissolved oxygen the kill leaves does not vanish "
+            "when the alloys go in — it ties up a stoichiometric mass of the **oxidizable** trim elements (Mn, Si) "
+            "as oxide, so they land below nominal. The **noble** Cr/Mo/Ni are oxygen-independent (their real losses "
+            "are slag reoxidation — the named ceiling). The order of operations is *kill before you trim*. The "
+            "effect is honest but **modest** — sub-window at these carbons — which is exactly *why* the gross "
+            "under-trim hero in the panel above has to be hand-set: the coupling alone cannot drive a heat off grade."
+        )
+        show_figure(st, deox_recovery_overview_figure_c, fixed=True)
 
-    # ---- F4 — casting ------------------------------------------------------ #
-    st.subheader("F4 · Casting — freeze the billet, and segregation locks in a hard band")
-    modulus_mm = st.slider("Casting modulus V/A (mm)", CAST_MODULUS_MIN_MM, CAST_MODULUS_MAX_MM, 25.0, 1.0)
-    cr2 = casting_readout(CAST_GRADE, float(modulus_mm))
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Solidification time (Chvorinov)", cr2["chvorinov_str"])
-    k2.metric("Nominal section", cr2["nominal_str"])
-    k3.metric("Segregated centerline", cr2["centerline_str"])
-    st.success(
-        f"The centerline is a {cr2['band_str']} than the bulk — the same casting hardens non-uniformly, "
-        "straight from Scheil segregation feeding the back end."
-    )
-    st.caption("Scheil centerline enrichment of the substitutional alloys (carbon held at nominal — "
-               "Scheil over-predicts interstitial C):")
-    st.table(cr2["ratio_rows"])
-    try:
-        show(casting_overview_figure_c())
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[6]:
+        # ---- F4 — casting ------------------------------------------------------ #
+        st.subheader("Casting — freeze the billet, and segregation locks in a hard band")
+        modulus_mm = st.slider("Casting modulus V/A (mm)", CAST_MODULUS_MIN_MM, CAST_MODULUS_MAX_MM, 25.0, 1.0)
+        cr2 = casting_readout(CAST_GRADE, float(modulus_mm))
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Solidification time (Chvorinov)", cr2["chvorinov_str"])
+        k2.metric("Nominal section", cr2["nominal_str"])
+        k3.metric("Segregated centerline", cr2["centerline_str"])
+        st.success(
+            f"The centerline is a {cr2['band_str']} than the bulk — the same casting hardens non-uniformly, "
+            "straight from Scheil segregation feeding the back end."
+        )
+        st.caption("Scheil centerline enrichment of the substitutional alloys (carbon held at nominal — "
+                   "Scheil over-predicts interstitial C):")
+        st.table(cr2["ratio_rows"])
+        show_figure(st, casting_overview_figure_c, fixed=True)
 
-    # ---- F4 — solidification (the heavy, memoized one) --------------------- #
-    st.subheader("F4 · Solidification — the latent-heat field, validated against the Stefan solution")
-    demo = solidification_compute_c()          # the heavy solve — cached, spinner only on a miss
-    f1, f2 = st.columns(2)
-    f1.metric("Centre freezes last (with transform)", f"{demo.centre_freeze_on:,.0f} s")
-    f2.metric("Conservation residual", f"{demo.conservation_resid:.1e}")
-    st.caption(
-        "The insulated centre is the last to freeze — the same centerline the casting panel enriches and "
-        "the hot spot porosity/hot-tear nucleate in. The moving front is validated against the analytic "
-        "one-phase Stefan solution (the figure's overlay); enthalpy is conserved to the residual above."
-    )
-    try:
-        show(solidification_overview_figure_c(demo))
-    except ImportError:
-        st.info(viz_hint)
+    with tabs[7]:
+        # ---- F4 — solidification (the heavy, memoized one) --------------------- #
+        st.subheader("Solidification — the latent-heat field, validated against the Stefan solution")
+        demo = solidification_compute_c()          # the heavy solve — cached, spinner only on a miss
+        f1, f2 = st.columns(2)
+        f1.metric("Centre freezes last (with transform)", f"{demo.centre_freeze_on:,.0f} s")
+        f2.metric("Conservation residual", f"{demo.conservation_resid:.1e}")
+        st.caption(
+            "The insulated centre is the last to freeze — the same centerline the casting panel enriches and "
+            "the hot spot porosity/hot-tear nucleate in. The moving front is validated against the analytic "
+            "one-phase Stefan solution (the figure's overlay); enthalpy is conserved to the residual above."
+        )
+        show_figure(st, lambda: solidification_overview_figure_c(demo))
 
-    st.markdown("---")
-    st.caption(
+    # ---- footer
+    model_notes(st,
         "Where the numbers come from: F1 Ellingham (`reduction`), the `Heat` spine (`heat_state`), F2 "
         "refining + slag (`refining`, `slag`), F3 trim (`ladle`) — including carbon carry-in and the "
         "deox→recovery seam — F4 casting + solidification (`casting`, `solidification`). Each is sealed "
-        "behind its own validation triad; this surface adds reach, not physics (ADR 0002). Defect "
+        "behind its own validation triad; this surface adds reach, not physics. Defect "
         "consequences (porosity, flaking, hot-tear, cold/red-short, temper embrittlement, peritectic "
-        "cracking, the signed sulfide/wootz foils) are a separate slice — the third app of the triptych."
-    )
+        "cracking, the signed sulfide/wootz foils) are a separate slice — the third app."
+    , label="Where the numbers come from")
 
 
 if __name__ == "__main__":

@@ -82,7 +82,7 @@ def _play(product: pd.Product, ore: pd.ArcOre, fuel: pd.Fuel = pd.CHARCOAL,
 def compute() -> ArcDemo:
     """Play every product on its intended feedstock, plus the five instructive ways to lose."""
     outcomes = tuple(
-        _play(p, pd.WOOTZ_ORE if p is pd.WOOTZ else pd.SWEDISH_ORE) for p in pd.PRODUCTS
+        _play(p, pd.WOOTZ_ORE if p == pd.WOOTZ else pd.SWEDISH_ORE) for p in pd.PRODUCTS
     )
 
     bar = arc.ArcRecipe()

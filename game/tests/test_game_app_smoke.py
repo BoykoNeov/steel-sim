@@ -147,3 +147,20 @@ def test_arc_start_screen_smelts_a_bloom_on_the_button():
     app._arc_start_screen(pressed)
     assert app._ARC_KEY in pressed.session_state
     assert not pressed.session_state[app._ARC_KEY].done
+
+
+def test_arc_plays_every_product_through_a_copied_option():
+    """Streamlit's selectbox returns a *copy* of the option, so identity checks (``product is WOOTZ``) fail live.
+
+    Picking wootz crashed the real app with a KeyError while every test here passed: the fake ``st`` hands back
+    the module's own object. Play each product exactly as the browser delivers it.
+    """
+    import copy
+
+    from game import arc as ga
+    from game import products as gp
+
+    for product in gp.PRODUCTS:
+        chosen = copy.deepcopy(product)
+        assert chosen is not product
+        ga.final_readout(ga.play_arc(product=chosen, ore=copy.deepcopy(gp.WOOTZ_ORE)))

@@ -14,7 +14,9 @@ module imported without it. (Streamlit is an optional ``[app]`` dependency; in a
 environment it is absent, which makes this assertion exact.)
 """
 import math
+import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -30,7 +32,9 @@ def test_importing_app_does_not_import_streamlit():
     # The load-bearing discipline: the compute layer is headless and `import streamlit` is
     # confined to main(). If it imported at module top, the helpers (and this whole suite)
     # would need the optional [app] extra. Importing app above must leave streamlit unloaded.
-    assert "streamlit" not in sys.modules
+    # Asked of a clean interpreter: this process may have imported streamlit for other tests.
+    code = "import sys, steel.app; sys.exit('streamlit' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2]).returncode == 0
     assert callable(app.main)                       # the entry point exists, but we never call it
     # The dropdown vocabularies are the real-composition registry (no Mn=0 leaner-hypothetical).
     assert app.GRADES == list(sweep.STEELS)
@@ -251,7 +255,7 @@ def test_grain_overview_figure_builds_when_viz_present():
     plt.use("Agg")
     gp = app.grain_outcome(1000.0, 1.0, 0.20, 0.75, 0.20)
     fig = app.grain_overview_figure(gp, 0.20, {"Mn": 0.75, "Si": 0.20}, name="your steel")
-    assert len(fig.axes) == 3                             # grain-growth panel + yield/DBTT twin axis
+    assert len(fig.axes) == 3                             # grain growth + yield over DBTT
     plt.pyplot.close(fig)
 
 
@@ -494,12 +498,20 @@ def test_residual_solves_show_the_surface_sign_reversal():
     on, off, marte = app.residual_solves("4340", 50, "water", n_t=800)
     rr = app.residual_readout(on, off, marte)
     assert set(rr) == {"surface_off", "surface_off_kind", "surface_on", "surface_on_kind",
-                       "surface_marte", "center_on", "peak", "equilibrium", "Ms", "surface_tension"}
+                       "surface_marte", "surface_marte_kind", "center_on", "peak", "equilibrium", "Ms", "surface_tension"}
     assert off.surface_stress < 0 < on.surface_stress     # compression OFF → tension ON
     assert rr["surface_tension"] is True
     assert "compression" in rr["surface_off_kind"] and "tension" in rr["surface_on_kind"]
+
     # Self-equilibrium: the profile integrates to ~0 (machine precision) — conservation, not a fit.
     assert abs(on.mean_stress) < 1.0                      # Pa, vs ~1e8 Pa peak stresses
+
+
+def test_a_numerically_zero_surface_stress_is_not_called_tension():
+    """A mild quench leaves "+0 MPa" — the readout used to label that "tension — crack-prone"."""
+    assert app._stress_kind(0.3) == app._stress_kind(-0.3) == "essentially stress-free"
+    assert app._stress_kind(400.0).startswith("tension")
+    assert app._stress_kind(-150.0).startswith("compression")
 
 
 def test_residual_mild_quench_leaves_no_surface_tension():

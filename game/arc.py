@@ -93,7 +93,8 @@ def reference_recipe(product: pd.Product) -> ArcRecipe:
         # the melt is too carbon-rich to harden well, because Ms falls and austenite is retained — which is
         # why crucible tool steel sat near 1 %C and not at 1.4.)
         return ArcRecipe()
-    if product is pd.WOOTZ:
+    # Compared by value, never by identity: Streamlit's selectbox hands back a *copy* of the chosen option.
+    if product == pd.WOOTZ:
         # The wootz route is the one that DOES charge carbon in the crucible (iron + charcoal, historically
         # without a cementation step at all). 1.5 %C puts A_cm at ~957 °C, so the cited 50–100 °C-below
         # window is ~857–907 °C; forge at its midpoint for the cited minimum cycles. The window is READ
@@ -270,7 +271,7 @@ def new_arc(*, ore: pd.ArcOre | None = None, fuel: pd.Fuel | None = None,
     recipe = reference_recipe(product) if recipe is None else recipe
 
     comp = pd.bloom_charge(ore, fuel)
-    summary = (f"bloomery smelt — {ore.name} on {fuel.name}: a solid bloom at {comp.C:.2f} %C, "
+    summary = (f"{ore.name} on {fuel.name}: a solid bloom at {comp.C:.2f} %C, "
                f"P {comp.P:.3f} %, S {comp.S:.3f} %. {pd.bloom_note()}")
     origin = ProcessStep("bloomery smelt", summary, in_spec=None, flags_added=())
     heat = Heat(composition=comp, temperature_C=1200.0, history=(origin,))
@@ -313,13 +314,13 @@ def judge(state: ArcState) -> pd.Verdict:
     if not state.done:
         raise RuntimeError("the product is not finished yet — advance to the end before judging")
     target = state.target
-    if target is pd.WROUGHT_IRON:
+    if target == pd.WROUGHT_IRON:
         return pd.judge_wrought_iron(state.heat, state.recipe)
-    if target is pd.BLISTER_STEEL:
+    if target == pd.BLISTER_STEEL:
         return pd.judge_blister_steel(state.heat, state.profile, state.recipe)
-    if target is pd.CRUCIBLE_STEEL:
+    if target == pd.CRUCIBLE_STEEL:
         return pd.judge_crucible_steel(state.heat, state.recipe)
-    if target is pd.WOOTZ:
+    if target == pd.WOOTZ:
         return pd.judge_wootz(state.heat, state.ore, state.recipe)
     raise KeyError(f"no judge for product {target.key!r}")
 
