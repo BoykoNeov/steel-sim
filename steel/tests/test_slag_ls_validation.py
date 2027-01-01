@@ -150,3 +150,20 @@ def test_feo_oxygen_anchor_reads_below_gas_equilibrium():
     assert a.n == 55
     assert a.mean_log_ratio > 0.0                            # gas a_O > FeO-anchor a_O (the anchor reads low)
     assert 1.3 < 10 ** a.mean_log_ratio < 4.0               # ~×2, order-of-magnitude
+
+
+def test_banya_oxygen_saturation_matches_the_engines_independent_constant():
+    """Ban-ya's Fe–O pair (with the printed sign of Eq. 16 corrected) lands on K_FE_FEO — a sourcing cross-check."""
+    from steel.slag import K_FE_FEO
+    assert lv.banya_oxygen_saturation(1600.0) == pytest.approx(K_FE_FEO, rel=0.05)
+
+
+def test_cited_feo_activity_overshoots_the_anchor():
+    """ADR 0013: the activity model flips the anchor from low to high, misses the ×1.3 bar, and keeps the scatter."""
+    v = lv.summary()
+    for a in (v.anchor_activity, v.anchor_activity_own):
+        assert a.n == v.anchor.n
+        assert a.mean_log_ratio < 0.0 < v.anchor.mean_log_ratio      # right sign, too far
+        assert abs(a.mean_log_ratio) < abs(v.anchor.mean_log_ratio)  # nearer than Raoult...
+        assert 10 ** -a.mean_log_ratio > 1.3                         # ...but not within the pre-set bar
+        assert a.std_log_ratio == pytest.approx(v.anchor.std_log_ratio, abs=0.02)   # scatter unexplained

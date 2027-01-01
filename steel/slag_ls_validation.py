@@ -77,8 +77,10 @@ does NOT upgrade it** (unlike C_S). Concretely:
     under a controlled H₂/H₂O atmosphere).
   * **A clean side-finding on the shared-axis anchor.** ``metal_oxygen_for_feo`` (the ``a_FeO ≈ X_FeO``
     Raoultian bridge from slag FeO to metal oxygen) sits ~×2 **below** the gas-equilibrium a_O across
-    the set — a located order-of-magnitude bias in the anchor, from Raoultian FeO activity under-reading
-    the positive deviation of FeO in these basic slags.
+    the set — a located order-of-magnitude bias in the anchor. Swapping in a cited FeO activity (Ban-ya's
+    regular solution, :func:`steel.slag.iron_oxide_activity`) confirms the **sign** — FeO deviates
+    positively here — but **overshoots**: the anchor then reads ~×1.5 *high* with the same scatter.
+    Ban-ya's own T-dependent Fe–O constant does not rescue it, so the default is unchanged (ADR 0013).
 
 CITED vs CALIBRATED. *Cited:* every measured number (Mohassab 2013 Ch. 4), the S–S ``C_S`` +
 conversion + Duffy–Ingram Λ (from :mod:`steel.slag`, unchanged), and the Sigworth–Elliott Fe–O
@@ -98,7 +100,10 @@ import statistics
 from dataclasses import dataclass
 
 from .kinetics import ABS_ZERO
-from .slag import Slag, metal_oxygen_for_feo, sulfide_capacity, sulfur_partition
+from .slag import (
+    _BANYA_CONV_A, _BANYA_CONV_B, K_FE_FEO, Slag, iron_oxide_activity, metal_oxygen_for_feo,
+    sulfide_capacity, sulfur_partition,
+)
 
 # --------------------------------------------------------------------------- #
 # 0. Provenance
@@ -420,12 +425,36 @@ class AnchorBias:
 
     n: int
     mean_log_ratio: float           # mean log10(ppm_gas / ppm_feo); >0 ⇒ the FeO anchor reads LOW
+    std_log_ratio: float            # its std; ×10**this = scatter factor
 
 
-def anchor_bias(points: tuple = HOLDOUT) -> AnchorBias:
-    """How far ``metal_oxygen_for_feo`` (Raoultian a_FeO≈X_FeO) sits below the independent gas-equilibrium a_O."""
-    ratios = [math.log10(oxygen_ppm_gas(p) / oxygen_ppm_feo(p)) for p in points]
-    return AnchorBias(len(ratios), statistics.mean(ratios))
+# Ban-ya's own metal side, Fe(l) + [O] = FeO(R.S.) (1993, Eq. 16), J/mol. The paper PRINTS the opposite sign
+# (128 100 − 57.99T), which would put ~2.6 wt% O in iron under pure FeO; with this sign it gives 0.210 wt% at
+# 1600 °C against the engine's independently sourced K_FE_FEO = 0.213, so the printed sign is a typo.
+_BANYA_FEO_A = -128100.0
+_BANYA_FEO_B = 57.99
+
+
+def banya_oxygen_saturation(T_celsius: float) -> float:
+    """Dissolved oxygen (wt %) in iron under pure liquid Fe_tO, from Ban-ya's Eqs. 16 + 20."""
+    T_K = T_celsius + ABS_ZERO
+    to_regular = -(_BANYA_CONV_A + _BANYA_CONV_B * T_K)         # a(R.S.) at a(Fe_tO, l) = 1
+    return math.exp((to_regular + _BANYA_FEO_A + _BANYA_FEO_B * T_K) / (_R * T_K))
+
+
+def oxygen_ppm_activity(p: SulfurPoint, *, own_constant: bool = False) -> float:
+    """Metal oxygen (ppm) from slag FeO via the cited activity model, on the engine's k_Fe or Ban-ya's own."""
+    k = banya_oxygen_saturation(p.T_C) if own_constant else K_FE_FEO
+    return k * iron_oxide_activity(slag_from_point(p), p.T_C) * 1.0e4
+
+
+def anchor_bias(points: tuple = HOLDOUT, oxygen_ppm=oxygen_ppm_feo) -> AnchorBias:
+    """How far a slag-FeO oxygen anchor sits below the independent gas-equilibrium a_O.
+
+    ``oxygen_ppm`` is the anchor under test: the engine's Raoultian one by default.
+    """
+    ratios = [math.log10(oxygen_ppm_gas(p) / oxygen_ppm(p)) for p in points]
+    return AnchorBias(len(ratios), statistics.mean(ratios), statistics.pstdev(ratios))
 
 
 # --------------------------------------------------------------------------- #
@@ -441,6 +470,8 @@ class Verdict:
     h2o_feo: BiasScatter            # 36 H2/H2O, FeO-anchor a_O
     ladder: list                    # the measured atmosphere ladder (the water edge)
     anchor: AnchorBias              # metal_oxygen_for_feo vs gas a_O
+    anchor_activity: AnchorBias     # the same with the cited FeO activity (Ban-ya) on the engine's k_Fe
+    anchor_activity_own: AnchorBias  # ... and on Ban-ya's own Fe–O constant (the self-consistent pair)
     logls_consistency_clean: bool   # the Table-4-1 Log(Ls) three-column guard passed
     oxide_sum_clean: bool           # every row's oxides sum into the band
 
@@ -454,6 +485,8 @@ def summary() -> Verdict:
         h2o_feo=bias_scatter(HOLDOUT_H2O, from_feo=True),
         ladder=atmosphere_ladder(),
         anchor=anchor_bias(),
+        anchor_activity=anchor_bias(oxygen_ppm=oxygen_ppm_activity),
+        anchor_activity_own=anchor_bias(oxygen_ppm=lambda p: oxygen_ppm_activity(p, own_constant=True)),
         logls_consistency_clean=(len(validate_logls_consistency()) == 0),
         oxide_sum_clean=(len(validate_oxide_sum()) == 0),
     )

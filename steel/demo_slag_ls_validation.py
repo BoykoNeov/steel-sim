@@ -80,7 +80,10 @@ def print_summary(d: SlagLsValidationDemo) -> None:
 
     print("SIGNED EDGE #2 — the shared-axis oxygen anchor:")
     print(f"  metal_oxygen_for_feo (Raoultian a_FeO≈X_FeO) reads ×{10 ** v.anchor.mean_log_ratio:.2f} BELOW the")
-    print("  gas-equilibrium a_O — FeO's positive activity deviation in basic slags, a located anchor bias.\n")
+    print("  gas-equilibrium a_O. A cited FeO activity (Ban-ya 1993) gets the sign right but overshoots:")
+    print(f"  it reads ×{10 ** -v.anchor_activity.mean_log_ratio:.2f} ABOVE "
+          f"(×{10 ** -v.anchor_activity_own.mean_log_ratio:.2f} on its own Fe–O constant), same scatter "
+          f"(×{10 ** v.anchor_activity.std_log_ratio:.2f} vs ×{10 ** v.anchor.std_log_ratio:.2f}) → default kept (ADR 0013).\n")
 
     print("VERDICT: a PROBE that CONFIRMS slag.py's 'order-of-magnitude only' L_S posture across a NEW")
     print("  (BF-slag) regime and does NOT upgrade it (unlike C_S). No refit, no engine touched — this study")

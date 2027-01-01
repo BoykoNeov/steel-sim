@@ -26,6 +26,7 @@ from steel import refining as rf
 from steel.slag import (
     Slag, ACID_BESSEMER_SLAG, BASIC_CONVERTER_SLAG, LADLE_DESULF_SLAG,
     phosphorus_partition, sulfide_capacity, sulfur_partition, metal_oxygen_for_feo,
+    iron_oxide_activity,
     partition_remaining, manganese_sulfide, MN_PER_S,
     dephosphorize, desulfurize, HIGH_PHOSPHORUS, HIGH_SULFUR,
     MAX_PHOSPHORUS_PCT, MAX_SULFUR_PCT,
@@ -156,6 +157,35 @@ def test_fe_feo_link_rises_with_feo():
     assert high > low > 0.0
     # The reducing ladle slag sits far below the oxidizing converter slag (consistent with Slice 1's numbers).
     assert metal_oxygen_for_feo(LADLE_DESULF_SLAG) < metal_oxygen_for_feo(BASIC_CONVERTER_SLAG)
+
+
+def test_iron_oxide_activity_reproduces_the_published_equation():
+    # Ban-ya prints the expanded RT ln γ_FeO as his Eq. 17 (no Al2O3). Rebuild it with HIS coefficients and
+    # compare: a check on the α table, the cross-term combination and the cation fractions together.
+    s = BASIC_CONVERTER_SLAG
+    n = {"FeO": s.FeO / 71.85, "Mn": s.MnO / 70.94, "Si": s.SiO2 / 60.08, "Mg": s.MgO / 40.30, "Ca": s.CaO / 56.08}
+    x = {k: v / sum(n.values()) for k, v in n.items()}
+    Mn, Si, Mg, Ca = x["Mn"], x["Si"], x["Mg"], x["Ca"]
+    eq17 = (7110 * Mn**2 - 41840 * Si**2 + 33470 * Mg**2 - 31380 * Ca**2 + 40580 * Mn * Si - 21340 * Mn * Mg
+            + 67780 * Mn * Ca + 58570 * Si * Mg + 60670 * Si * Ca + 102510 * Mg * Ca)
+    T = 1600.0 + 273.15
+    expected = x["FeO"] * math.exp((eq17 - 8540 + 7.142 * T) / (8.314 * T))
+    assert iron_oxide_activity(s, 1600.0) == pytest.approx(expected, rel=1e-3)
+
+
+def test_iron_oxide_activity_matches_the_published_ternary_map():
+    # His Fig. 4 (Fe_tO–CaO–SiO2, 1600 °C): on the FeO–SiO2 edge the a = 0.4–0.5 band sits near X_FeO ≈ 0.57.
+    edge = Slag(CaO=0.0, SiO2=0.43 * 60.08, FeO=0.57 * 71.85)
+    assert 0.35 < iron_oxide_activity(edge, 1600.0) < 0.60
+
+
+def test_iron_oxide_activity_sign_follows_basicity_and_range_is_guarded():
+    def gamma(s):                       # relative to the engine's own (oxide mole fraction) Raoultian anchor
+        return sg.K_FE_FEO * 1.0e4 * iron_oxide_activity(s) / metal_oxygen_for_feo(s)
+    assert gamma(BASIC_CONVERTER_SLAG) > 1.0 > gamma(ACID_BESSEMER_SLAG)
+    assert iron_oxide_activity(Slag(CaO=50.0, SiO2=50.0)) == 0.0
+    with pytest.raises(ValueError):
+        iron_oxide_activity(Slag(CaO=5.0, SiO2=5.0, FeO=90.0))
 
 
 def test_basicity_and_optical_basicity():

@@ -64,7 +64,7 @@ Findings (`slag_ls_validation.summary`, computed not asserted — the compute-be
 - **Signed edge #2 — the shared-axis oxygen anchor.** `metal_oxygen_for_feo` (the `a_FeO ≈ X_FeO`
   Raoultian bridge) reads ~×2 **below** the gas-equilibrium a_O across the set — a located
   order-of-magnitude bias, from Raoultian FeO activity under-reading its positive deviation in basic
-  slags.
+  slags. *(Tested in ADR 0013: the sign holds, the magnitude does not.)*
 
 ## Decision
 

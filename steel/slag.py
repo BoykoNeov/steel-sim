@@ -324,7 +324,9 @@ def metal_oxygen_for_feo(slag: Slag, T_celsius: float = T_TAP_C) -> float:
     ``[%O] = k_Fe · a_FeO`` (``k_Fe = 0.213`` at 1600 °C; ``a_FeO ≈ X_FeO`` Raoultian — the named
     simplification). The bridge that lets dephosphorization's slag-FeO lever and desulfurization's metal-O
     lever sit on one *oxidizing-power* axis: a high-FeO converter slag implies a high metal oxygen (consistent
-    with Slice 1's blown-heat number), a near-zero-FeO ladle slag a low one. Order-of-magnitude only.
+    with Slice 1's blown-heat number), a near-zero-FeO ladle slag a low one. Order-of-magnitude only: it
+    reads ~×2 low against gas-fixed oxygen, and the cited activity model (:func:`iron_oxide_activity`)
+    overshoots the other way, so the simple form stays (ADR 0013).
     """
     oxides = {"CaO": slag.CaO, "SiO2": slag.SiO2, "Al2O3": slag.Al2O3,
               "MgO": slag.MgO, "FeO": slag.FeO, "MnO": slag.MnO}
@@ -333,6 +335,57 @@ def metal_oxygen_for_feo(slag: Slag, T_celsius: float = T_TAP_C) -> float:
         return 0.0
     x_FeO = (slag.FeO / _MOLAR_MASS["FeO"]) / total_moles
     return K_FE_FEO * x_FeO * 1.0e4                  # wt % → ppm
+
+
+# The cited alternative to a_FeO ≈ X_FeO: Ban-ya's quadratic formalism (ISIJ Int. 33 (1993) 2, Tables 1 and 3).
+# Interaction energies α_ij between cations (J/mol), symmetric in i, j. NOT the engine default: graded in
+# slag_ls_validation, it trades the Raoultian anchor's ×2-low bias for a smaller high one (ADR 0013).
+_BANYA_ALPHA: dict[frozenset, float] = {frozenset(pair): a for pair, a in {
+    ("FeO", "MnO"): 7110.0, ("FeO", "CaO"): -31380.0, ("FeO", "MgO"): 33470.0,
+    ("FeO", "SiO2"): -41840.0, ("FeO", "Al2O3"): -41000.0,
+    ("MnO", "CaO"): -92050.0, ("MnO", "MgO"): 61920.0, ("MnO", "SiO2"): -75310.0,
+    ("MnO", "Al2O3"): -83680.0,
+    ("CaO", "MgO"): -100420.0, ("CaO", "SiO2"): -133890.0, ("CaO", "Al2O3"): -154810.0,
+    ("MgO", "SiO2"): -66940.0, ("MgO", "Al2O3"): -71130.0,
+    ("SiO2", "Al2O3"): -127610.0,
+}.items()}
+_CATIONS: dict[str, int] = {"CaO": 1, "SiO2": 1, "Al2O3": 2, "MgO": 1, "FeO": 1, "MnO": 1}
+# Reference-state conversion, hypothetical regular FeO(R.S.) → pure liquid Fe_tO (his Eq. 20), J/mol.
+_BANYA_CONV_A: float = -8540.0
+_BANYA_CONV_B: float = 7.142
+_BANYA_MAX_X_FEO: float = 0.7       # he excludes the FeO-rich corner (N_FetO > 0.7)
+_R_GAS: float = 8.314
+
+
+def iron_oxide_activity(slag: Slag, T_celsius: float = T_TAP_C) -> float:
+    """Activity of iron oxide (pure liquid Fe_tO reference) from Ban-ya's regular-solution model.
+
+    ``RT ln γ_i = Σ_j α_ij X_j² + Σ_{j<k} (α_ij + α_ik − α_jk) X_j X_k + I'`` over **cation** fractions
+    (Al₂O₃ counts twice). Unlike ``a_FeO ≈ X_FeO`` it sees the rest of the slag: FeO deviates *positively*
+    in a basic slag (lime and silica prefer each other) and *negatively* in an acid one.
+
+    All slag iron is read as Fe²⁺ (:class:`Slag` carries no Fe₂O₃). Raises above ``X_FeO = 0.7``, the
+    FeO-rich corner the source excludes. Opt-in — :func:`metal_oxygen_for_feo` does not use it (ADR 0013).
+    """
+    cations = {ox: getattr(slag, ox) / _MOLAR_MASS[ox] * n for ox, n in _CATIONS.items()}
+    total = sum(cations.values())
+    if total <= 0.0:
+        return 0.0
+    X = {ox: c / total for ox, c in cations.items()}
+    if X["FeO"] > _BANYA_MAX_X_FEO:
+        raise ValueError(f"X_FeO = {X['FeO']:.2f} is outside the model's range (≤ {_BANYA_MAX_X_FEO})")
+
+    def alpha(i: str, j: str) -> float:
+        return _BANYA_ALPHA[frozenset((i, j))]
+
+    others = [ox for ox in X if ox != "FeO"]
+    T_K = T_celsius + ABS_ZERO
+    rt_ln_gamma = _BANYA_CONV_A + _BANYA_CONV_B * T_K
+    for n, j in enumerate(others):
+        rt_ln_gamma += alpha("FeO", j) * X[j] ** 2
+        for k in others[n + 1:]:
+            rt_ln_gamma += (alpha("FeO", j) + alpha("FeO", k) - alpha(j, k)) * X[j] * X[k]
+    return X["FeO"] * math.exp(rt_ln_gamma / (_R_GAS * T_K))
 
 
 # --------------------------------------------------------------------------- #

@@ -31,7 +31,7 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
 | H4 | Healy is blind to non-CaO bases (Na₂O under-predicted ×5 at matched CaO) | same, ADR 0008 | **M** | order-consistent with the paper's 1.2× CaO-equivalency; engine carries no soda/baryta field | signed edge, no behaviour |
 | H5 | The C_S→L_S conversion's `−log a_O` term is order-of-magnitude only | `slag.sulfur_partition`, ADR 0009 | **I** | r(Λ, log a_O) = −0.76 on the 8 clean CO/CO₂ heats; **would-be SE ±320 %** (cannot be told from zero). **Fix computed: 4 matched-Λ heats with pO₂ moved ±1 and ±2 decades → ±23 %** | probed, not upgraded |
 | H6 | C_S itself is unvalidated on FeO/MnO-bearing slags (Λ_FeO = Λ_MnO = 1.00 are *fitted* inputs) | `slag._OPTICAL_BASICITY`, ADR 0006 | **S** + **I** | the C_S leg excluded them by design; the MnO diagnostic over-predicts ~×5; H5 rides on this baseline and cannot apportion its error | fitted-input tier (ledgered) |
-| H7 | The `metal_oxygen_for_feo` Raoultian anchor reads ~×2 low | `slag.metal_oxygen_for_feo`, ADR 0009 | **M** | located against gas-fixed a_O; FeO's positive deviation in basic slags is the mechanism | signed edge |
+| H7 | The `metal_oxygen_for_feo` Raoultian anchor reads ~×2 low | `slag.metal_oxygen_for_feo`, ADR 0009 | **M** | located against gas-fixed a_O; a cited activity model (Ban-ya 1993) confirms the sign but overshoots to ×1.4–1.5 high, same scatter | **closed as a negative** (ADR 0013); default unchanged |
 | H8 | Engine has no atmosphere term (water raises L_S ~×5) | `slag`, ADR 0009 | **P** (out of scope) | measured ladder CO/CO₂ 1.0 → mix 2.3 → H₂/H₂O 5.0; a real ladle is not under controlled H₂/H₂O | documented data property |
 | H9 | Bainite kinetics are per-steel only; the cited `BC` cannot rank across compositions | `kinetics.BC`, `austemper`, ADR 0005 | **I** (relocated) | **carbon vs Σalloy is separable** (VIF 1.4) — the axis ADR 0005's λ turned; **Ni/Mo are not** (VIF 15 / 10: every Ni steel is Ni–Cr–Mo). Fix computed: a Ni-only + a Mo-only 0.5 %C steel with a bay at 700 °F → VIF 1.5 | per-steel anchored (vindicated) |
 | H10 | No measured **continuous-cooling** validation of the bay (the atlas is isothermal) | `unified_kv`, §19/§20 | **S** | CCT atlases are largely copyrighted; nothing redistributable found | named gap |
@@ -104,7 +104,8 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
   switch — no engine default changes without an ADR. **Size: medium.** Gates: primary source in hand;
   circularity (the formulation must not be fit to Drain); the temperature strawman.
 - **H4 — soda/baryta.** Only if H1's replacement carries a Na₂O term natively; otherwise stays a signed edge.
-- **H7 — the FeO activity anchor.** Replace the Raoultian `a_FeO ≈ X_FeO` with a cited activity model for
+- **H7 — the FeO activity anchor. DONE 2027-01-01 (ADR 0013): overshoots, default kept, H5's confound
+  stays.** As planned: replace the Raoultian `a_FeO ≈ X_FeO` with a cited activity model for
   FeO in basic slags (a regular-solution or a tabulated `γ_FeO`(basicity)) and re-grade the ×2 against the
   gas-fixed a_O in the L_S module. **Size: small**, and it *also* cleans one of H5's three confounds.
 - **H14 — Ni potency.** The D_c cross-check names it; a Ni-inclusive re-anchor of `HARDENABILITY_SCALE`
@@ -136,7 +137,7 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
 
 ### 3.5 Recommended order
 
-1. **H7** (small, cleans an H5 confound, cited activity model) →
+1. ~~**H7**~~ — done 2027-01-01, a recorded negative (ADR 0013) →
 2. **H1/H2/H3 phosphate-capacity leg** (medium, the single biggest posture upgrade available on the front
    end, with the pre-registered saturation test) →
 3. **H17 inclusion-population bridge** (small–medium, cited statistics, closes B1) →
