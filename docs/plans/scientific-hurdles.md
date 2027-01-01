@@ -25,9 +25,9 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
 
 | # | hurdle | where it lives | shape | what is known (computed) | posture today |
 |---|---|---|---|---|---|
-| H1 | Healy L_P over-predicts ×2 at high lime; linear `+0.08·%CaO` does not saturate | `slag.phosphorus_partition`, ADR 0007/0008 | **M** | bias climbs monotonically B2 ×1.0 → B5 ×2.0 (Drain), reproduced on BaO slags ×1.56 (Suito–Inoue). **Probe this pass:** Suito–Inoue's own cited `k_P` (Eq. 3, with P₂O₅ self-term and MgO) is *worse* on Drain at high lime (×2.2–2.5) — linear-basicity correlations fail there **as a class** | benchmarked, bias-mapped |
+| H1 | Healy L_P over-predicts ×2 at high lime; linear `+0.08·%CaO` does not saturate | `slag.phosphorus_partition`, ADR 0007/0008 | **M** | bias climbs monotonically B2 ×1.0 → B5 ×2.0 (Drain), reproduced on BaO slags ×1.56 (Suito–Inoue). **Probe this pass:** Suito–Inoue's own cited `k_P` (Eq. 3, with P₂O₅ self-term and MgO) is *worse* on Drain at high lime (×2.2–2.5) — linear-basicity correlations fail there **as a class** | benchmarked, bias-mapped; activity model graded, **fails** (ADR 0014) |
 | H2 | Healy's `22350/T` temperature slope "cannot be isolated" | same | **M** (was thought **I**) | **VIF(1/T) = 1.0 on Drain** — not confounded. Would-be SE ±2 % at the repeatability floor, ±25 % at the cited model's residual; 12 more fixed-composition temperatures buy only ±14 %. The residual is H1's misfit. Pooling with Suito–Inoue *raises* VIFs (1/T 3.4, %CaO 10.7) | direction confirmed, magnitude blocked by H1 |
-| H3 | Healy's monotonic `+2.5·log %Fe_t` cannot represent the ~20 % FetO optimum | same | **M** | Drain documents the maximum; Healy has no turning point by construction | named ceiling |
+| H3 | Healy's monotonic `+2.5·log %Fe_t` cannot represent the ~20 % FetO optimum | same | **M** | Drain documents the maximum; Healy has no turning point by construction | named ceiling; Ban-ya's optimum is at 34–47 %, not ~20 % (ADR 0014) |
 | H4 | Healy is blind to non-CaO bases (Na₂O under-predicted ×5 at matched CaO) | same, ADR 0008 | **M** | order-consistent with the paper's 1.2× CaO-equivalency; engine carries no soda/baryta field | signed edge, no behaviour |
 | H5 | The C_S→L_S conversion's `−log a_O` term is order-of-magnitude only | `slag.sulfur_partition`, ADR 0009 | **I** | r(Λ, log a_O) = −0.76 on the 8 clean CO/CO₂ heats; **would-be SE ±320 %** (cannot be told from zero). **Fix computed: 4 matched-Λ heats with pO₂ moved ±1 and ±2 decades → ±23 %** | probed, not upgraded |
 | H6 | C_S itself is unvalidated on FeO/MnO-bearing slags (Λ_FeO = Λ_MnO = 1.00 are *fitted* inputs) | `slag._OPTICAL_BASICITY`, ADR 0006 | **S** + **I** | the C_S leg excluded them by design; the MnO diagnostic over-predicts ~×5; H5 rides on this baseline and cannot apportion its error | fitted-input tier (ledgered) |
@@ -95,7 +95,8 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
 
 ### 3.2 Model-structure misfits (H1–H4, H7, H14, H15) — *a cited alternative structure, graded on the same holdouts*
 
-- **H1/H2/H3 together — the phosphate-capacity leg.** Source a cited `C_PO₄` or `L_P` formulation with a
+- **H1/H2/H3 together — the phosphate-capacity leg. GRADED 2027-01-01 (ADR 0014): Ban-ya's model fails, Healy
+  stays; Young's optical-basicity form waits on its original report.** As planned: source a cited `C_PO₄` or `L_P` formulation with a
   saturating basicity dependence and an FeO optimum (optical-basicity phosphate-capacity correlations of
   the Sommerville / Young / Bergman family, or the IRSID-type basicity ratios). Grade on Drain + Suito–Inoue
   exactly as ADR 0007/0008 did, with the identifiability report attached. **Pre-register** the expectation
@@ -138,8 +139,7 @@ hurdles that are *missing physics* rather than a validation wall (**P**).
 ### 3.5 Recommended order
 
 1. ~~**H7**~~ — done 2027-01-01, a recorded negative (ADR 0013) →
-2. **H1/H2/H3 phosphate-capacity leg** (medium, the single biggest posture upgrade available on the front
-   end, with the pre-registered saturation test) →
+2. ~~**H1/H2/H3 phosphate-capacity leg**~~ — graded 2027-01-01, a recorded negative (ADR 0014) →
 3. **H17 inclusion-population bridge** (small–medium, cited statistics, closes B1) →
 4. **H5 / H6 sourcing** (data-gated; the identifiability module defines "enough") →
 5. **H9 second observation temperature** (medium, bounded payoff) →

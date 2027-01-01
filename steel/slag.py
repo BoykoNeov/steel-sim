@@ -247,7 +247,8 @@ LADLE_DESULF_SLAG = Slag(CaO=52.0, SiO2=8.0, Al2O3=33.0, MgO=7.0, FeO=0.5, name=
 # --------------------------------------------------------------------------- #
 # Healy 1970: log[(%P)/[%P]] = 22350/T + 0.08·(%CaO) + 2.5·log₁₀(%Fe_t) − 16  (T in K). The
 # source-sensitive tier (one of several published models — Suito–Inoue, Turkdogan — and known to OVER-predict
-# at high lime; the holdout in slag_lp_validation quantifies that: ≈ ×1.0 at v≈2 rising to ≈ ×2 at v≈5). The
+# at high lime; the holdout in slag_lp_validation quantifies that: ≈ ×1.0 at v≈2 rising to ≈ ×2 at v≈5).
+# A cited activity model (Ban-ya) was graded as a replacement and failed (slag_lp_activity, ADR 0014). The
 # robust reads: the +2.5·log %Fe_t **oxidizing** dependence (the sign), the basicity jump from acid to basic,
 # and the order of magnitude vs measured BOF L_P ≈ 50–200.
 HEALY_T: float = 22350.0
@@ -348,6 +349,12 @@ _BANYA_ALPHA: dict[frozenset, float] = {frozenset(pair): a for pair, a in {
     ("CaO", "MgO"): -100420.0, ("CaO", "SiO2"): -133890.0, ("CaO", "Al2O3"): -154810.0,
     ("MgO", "SiO2"): -66940.0, ("MgO", "Al2O3"): -71130.0,
     ("SiO2", "Al2O3"): -127610.0,
+    # Fe³⁺ and P⁵⁺: read by the phosphorus grade in slag_lp_activity (ADR 0014), not by any Slag
+    ("FeO", "Fe2O3"): -18660.0, ("MnO", "Fe2O3"): -56480.0, ("CaO", "Fe2O3"): -95810.0,
+    ("MgO", "Fe2O3"): -2930.0, ("SiO2", "Fe2O3"): 32640.0, ("Al2O3", "Fe2O3"): -161080.0,
+    ("FeO", "P2O5"): -31380.0, ("Fe2O3", "P2O5"): 14640.0, ("MnO", "P2O5"): -84940.0,
+    ("CaO", "P2O5"): -251040.0, ("MgO", "P2O5"): -37660.0, ("SiO2", "P2O5"): 83680.0,
+    ("Al2O3", "P2O5"): -261500.0,
 }.items()}
 _CATIONS: dict[str, int] = {"CaO": 1, "SiO2": 1, "Al2O3": 2, "MgO": 1, "FeO": 1, "MnO": 1}
 # Reference-state conversion, hypothetical regular FeO(R.S.) → pure liquid Fe_tO (his Eq. 20), J/mol.
@@ -357,11 +364,28 @@ _BANYA_MAX_X_FEO: float = 0.7       # he excludes the FeO-rich corner (N_FetO > 
 _R_GAS: float = 8.314
 
 
+def regular_solution_rt_ln_gamma(oxide: str, X: dict[str, float]) -> float:
+    """``RT ln γ`` (J/mol) of ``oxide``'s cation in Ban-ya's quadratic formalism, regular-solution reference.
+
+    ``RT ln γ_i = Σ_j α_ij X_j² + Σ_{j<k} (α_ij + α_ik − α_jk) X_j X_k`` over the **cation** fractions ``X``.
+    """
+    def alpha(i: str, j: str) -> float:
+        return _BANYA_ALPHA[frozenset((i, j))]
+
+    others = [ox for ox in X if ox != oxide]
+    total = 0.0
+    for n, j in enumerate(others):
+        total += alpha(oxide, j) * X[j] ** 2
+        for k in others[n + 1:]:
+            total += (alpha(oxide, j) + alpha(oxide, k) - alpha(j, k)) * X[j] * X[k]
+    return total
+
+
 def iron_oxide_activity(slag: Slag, T_celsius: float = T_TAP_C) -> float:
     """Activity of iron oxide (pure liquid Fe_tO reference) from Ban-ya's regular-solution model.
 
-    ``RT ln γ_i = Σ_j α_ij X_j² + Σ_{j<k} (α_ij + α_ik − α_jk) X_j X_k + I'`` over **cation** fractions
-    (Al₂O₃ counts twice). Unlike ``a_FeO ≈ X_FeO`` it sees the rest of the slag: FeO deviates *positively*
+    :func:`regular_solution_rt_ln_gamma` over **cation** fractions (Al₂O₃ counts twice), plus the conversion to
+    the pure-liquid reference. Unlike ``a_FeO ≈ X_FeO`` it sees the rest of the slag: FeO deviates *positively*
     in a basic slag (lime and silica prefer each other) and *negatively* in an acid one.
 
     All slag iron is read as Fe²⁺ (:class:`Slag` carries no Fe₂O₃). Raises above ``X_FeO = 0.7``, the
@@ -375,16 +399,8 @@ def iron_oxide_activity(slag: Slag, T_celsius: float = T_TAP_C) -> float:
     if X["FeO"] > _BANYA_MAX_X_FEO:
         raise ValueError(f"X_FeO = {X['FeO']:.2f} is outside the model's range (≤ {_BANYA_MAX_X_FEO})")
 
-    def alpha(i: str, j: str) -> float:
-        return _BANYA_ALPHA[frozenset((i, j))]
-
-    others = [ox for ox in X if ox != "FeO"]
     T_K = T_celsius + ABS_ZERO
-    rt_ln_gamma = _BANYA_CONV_A + _BANYA_CONV_B * T_K
-    for n, j in enumerate(others):
-        rt_ln_gamma += alpha("FeO", j) * X[j] ** 2
-        for k in others[n + 1:]:
-            rt_ln_gamma += (alpha("FeO", j) + alpha("FeO", k) - alpha(j, k)) * X[j] * X[k]
+    rt_ln_gamma = _BANYA_CONV_A + _BANYA_CONV_B * T_K + regular_solution_rt_ln_gamma("FeO", X)
     return X["FeO"] * math.exp(rt_ln_gamma / (_R_GAS * T_K))
 
 

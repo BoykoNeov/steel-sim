@@ -27,7 +27,7 @@ game/                # the playable spinoff on the sealed engines (converter rou
 docs/METHOD.md       # the validation discipline in one page — tiers, triad, gates, walls, checklist
 docs/posture.md      # generated ledger of every non-validated constant (python -m steel.posture)
 docs/index.html      # generated clickable gallery — every demo/figure/notebook in one page (python -m steel.gallery)
-docs/decisions/      # ADRs 0001–0013 (language/perf, viz/UX, test policy, engine unfreeze, bainite wall,
+docs/decisions/      # ADRs 0001–0014 (language/perf, viz/UX, test policy, engine unfreeze, bainite wall,
                      #   the four slag holdout legs, the P→DBTT flag, the posture ledger + identifiability)
 docs/plans/          # steel-production.md (back end) · steel-making.md (front end) · game.md · next-directions.md
                      #   · scientific-hurdles.md (the hurdle inventory + resolution plan) · fracture-coupling.md

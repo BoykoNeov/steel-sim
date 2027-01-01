@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import slag_lp_activity as la
 from . import slag_lp_validation as lv
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -77,11 +78,29 @@ def print_summary(d: SlagLpValidationDemo) -> None:
     print("  the data (and others) show L_P peaking at ≈ 20 % FetO for a given basicity; Healy's monotonic")
     print("  +2.5·log(%Fe_t) cannot represent that optimum — a structural limit of the bulk correlation.\n")
 
+    _print_activity_grade(la.summary())
+
     print("VERDICT: Healy's L_P is HONESTLY BENCHMARKED with a MEASURED bias map — trustworthy to ~×1.1 at")
     print("  moderate basicity, over-predicting to ~×2 at high lime. slag.py's vague 'over-predicts at high")
     print("  lime' caveat is replaced by this quantified map; the L_P leg stays order-of-magnitude/benchmarked")
     print("  (NOT upgraded to 'validated' like the C_S leg — the high-lime bias is real). No refit, no engine")
     print("  touched — this study only reads slag.phosphorus_partition (ADR 0007).")
+
+
+def _print_activity_grade(a: la.Verdict) -> None:
+    print("A CITED REPLACEMENT, GRADED ON THE SAME HEATS — Ban-ya's activity model (ADR 0014):")
+    for name, g in (("Healy", a.healy), ("Ban-ya", a.banya), ("Ban-ya, 30 % Fe³⁺", a.banya_ferric)):
+        print(f"    {name:<18} bias ×{10 ** g.bias:.2f}  scatter ×{10 ** g.scatter:.2f}  B2 ×{10 ** g.series['B2']:.2f}"
+              f"  B5 ×{10 ** g.series['B5']:.2f}  | slope per unit basicity {g.lime_slope:+.3f},"
+              f" per decade FetO {g.feo_slope:+.2f}")
+    print(f"  passes the bar set beforehand: {a.passes}")
+    print("  most of the lime drift goes, but a steep FeO tilt replaces it. FeO optimum: "
+          + ", ".join(f"{f} % at v={v}" for v, f in a.optimum.items()) + " (Drain reports ~20 %)")
+    s = a.split
+    print(f"  on {s.n} Suito–Inoue BaO heats its metal OXYGEN is right (×{10 ** s.oxygen_bias:.2f}, scatter "
+          f"×{10 ** s.oxygen_scatter:.2f}); with the measured")
+    print(f"  oxygen fed in, the L_P tilt stays ({s.lp_slope:+.1f} → {s.lp_slope_measured_oxygen:+.1f} per decade X_FeO):"
+          " the phosphate term is at fault.")
 
 
 def save_figure(d: SlagLpValidationDemo) -> Path:

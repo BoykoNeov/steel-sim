@@ -49,6 +49,7 @@ dressed as a cited one.
   outside the slags his Fig. 3 tests), all slag iron being read as Fe²⁺, and error in the gas-side oxygen.
 - **The design that would:** dissolved oxygen measured *directly* in the metal of MgO-saturated
   CaO–FeO–SiO₂ heats, with and without Al₂O₃. That splits the model error from the gas-side conversion.
+  *(Half-met in ADR 0014: on 11 alumina-free Suito–Inoue heats this activity reads ×0.98, the Raoultian ×0.71.)*
 
 ## Alternatives considered
 
